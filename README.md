@@ -1,27 +1,17 @@
 # TradeQuery
 
-**Learn SQL by running a trading company.**
+**Learn SQL by running a fantasy trading company.**
 
-TradeQuery is a planned web-based intelligent tutoring system that combines introductory SQL exercises with a business simulation. Players explore company data, make decisions and receive guidance as they learn.
+TradeQuery is a planned local web-based intelligent tutoring system for SQL beginners. Players hire warehouse workers, buy goods, assemble customer orders and learn to query the company's data. The setting is medieval fantasy with dark humour.
 
 ![Concept art showing the company office and SQL exercise interface](course%20documentation/gamePic.png)
 
-## The idea
+The story combines 12 SQL exercises with an economy, customer orders and employees with different strengths and risks. It teaches `SELECT`, `WHERE`, `JOIN`, `COUNT` and `SUM` through short examples, feedback and staged hints. A short pre-test and post-test assess the same skills in separate game contexts.
 
-Players manage a small company that buys products from suppliers, stores them in a warehouse and fulfils customer orders. They write SQL queries to find the information needed to make decisions: which products are running low, which supplier offers fit the budget or which employee can handle a warehouse task.
-
-The system is intended for learners with little or no SQL experience. Its first two learning objectives are:
-
-- **Filtering data** with `SELECT` and `WHERE`.
-- **Combining related data** from multiple tables with `JOIN`.
-
-## Planned learning experience
-
-The initial scenario will guide players through a short sequence of business tasks. For example, they might find products stored in the wrong warehouse zone and then identify an employee who can move them.
-
-The tutor is planned to check query results, provide hints in stages and track attempts and hint usage for each skill. This information can help identify topics where a learner needs more practice.
+The project is in the specification stage. The first-stage design defines the scenario, complete initial catalog, tutoring exercises, assessments and rules; the application and database have not yet been implemented.
 
 ## Documentation
 
-- [Project concept and learning objectives](course%20documentation/Idea%20and%20learning%20objective.md)
+- [Stage 1: scenario and learning design](Scenario%20and%20learning%20design.md)
+- [Idea and learning objectives](course%20documentation/Idea%20and%20learning%20objective.md)
 - [System architecture diagram](course%20documentation/System%20Architecture%20Diagram.canvas) (Obsidian Canvas)
