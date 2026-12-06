@@ -6,9 +6,9 @@ TradeQuery is a planned local web-based intelligent tutoring system that teaches
 
 The target audience is learners with little or no SQL experience. The five skills are `SELECT`, `WHERE`, `JOIN`, `COUNT` and `SUM`. The learner writes read-only SQL queries to investigate game data, then uses interface controls to make business decisions. The story has 12 distinct learning exercises and a goal of three completed customer orders, with a possible fourth if already accepted.
 
-The tutor checks SQL and results, gives staged hints and records attempts and hint use by skill. Each new concept has a brief example. Incorrect answers receive immediate feedback, and further hints are available on request. The final report presents game results and learning progress.
+The tutor checks SQL and results, shows the first prepared hint after an incorrect attempt, and records attempts and hint use by skill. Each new concept has a brief example. Further hints are available on request. If a learner has repeated errors or needs additional hints, the final report marks the relevant skill for review and shows its mini-lesson again.
 
-Short pre- and post-tests use comparable independent fantasy datasets. Each presents an overall task and five optional skill steps; the learner can instead solve the whole task in one query for an additional bonus. The pre-test can be skipped, while opening and finishing the post-test is required. Test data do not change the player's company.
+Short pre- and post-tests use comparable independent fantasy datasets. Each presents an overall task and five optional skill steps; the learner can instead solve the whole task in one query for an additional bonus; skill points are credited only for the constructions demonstrated. The pre-test can be skipped, while opening and finishing the post-test is required. Test data do not change the player's company.
 
 ## System architecture
 
@@ -17,10 +17,10 @@ Short pre- and post-tests use comparable independent fantasy datasets. Each pres
 - **Tutoring model:** SQL and result checking, feedback, staged hints and progress reporting.
 - **Interface:** browser-based story, company state, schema examples, SQL editor, results and controls.
 
-The application stores separate local save slots and provides an anonymous CSV export of learning activity. The prototype is intended to run locally without account registration.
+Implementation starts with one playable exercise, its SQL checking, hints, saved attempt and an order action; later steps add the remaining tutoring and game features. The prototype runs locally without account registration using a small Python application, SQLite and a browser interface. It stores separate local save slots and exports learning activity as CSV. Exported queries can contain text typed by learners and must be checked before sharing.
 
 ## Evaluation
 
-Participants with little or no SQL experience complete the optional pre-test, story and mandatory post-test. The two short tests use comparable tasks with different data. Record task success, active time and hint use. A possible research question is how learners' introductory SQL performance changes after using the system. The before/after comparison alone cannot establish that the hints caused an improvement.
+Participants with little or no SQL experience complete the optional pre-test, story and mandatory post-test. The two short tests use comparable tasks with different data. Record task success, active time and hint use, and invite participants to complete the short project-specific usability questionnaire described in the scenario design. A possible research question is how learners' introductory SQL performance changes after using the system. The before/after comparison alone cannot establish that the hints caused an improvement.
 
-For the complete rules, data catalog, exercises and assessment design, see [Stage 1: scenario and learning design](Scenario%20and%20learning%20design.md).
+For the complete rules, data catalog, exercises and assessment design, see [scenario and learning design](Scenario%20and%20learning%20design.md).

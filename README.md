@@ -8,10 +8,10 @@ TradeQuery is a planned local web-based intelligent tutoring system for SQL begi
 
 The story combines 12 SQL exercises with an economy, customer orders and employees with different strengths and risks. It teaches `SELECT`, `WHERE`, `JOIN`, `COUNT` and `SUM` through short examples, feedback and staged hints. A short pre-test and post-test assess the same skills in separate game contexts.
 
-The project is in the specification stage. The first-stage design defines the scenario, complete initial catalog, tutoring exercises, assessments and rules; the application and database have not yet been implemented.
+The project is in the specification stage. The first-stage design defines the scenario, complete initial catalog, tutoring exercises, assessments and rules; the application and database have not yet been implemented. Implementation starts with one playable SQL exercise, its feedback and saved attempt, and an order action; the rest of the agreed scenario follows in small steps.
 
 ## Documentation
 
-- [Stage 1: scenario and learning design](Scenario%20and%20learning%20design.md)
+- [scenario and learning design](course%20documentation/Scenario%20and%20learning%20design.md)
 - [Idea and learning objectives](course%20documentation/Idea%20and%20learning%20objective.md)
 - [System architecture diagram](course%20documentation/System%20Architecture%20Diagram.canvas) (Obsidian Canvas)
