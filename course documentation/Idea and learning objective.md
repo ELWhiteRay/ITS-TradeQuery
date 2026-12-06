@@ -17,7 +17,7 @@ Short pre- and post-tests use comparable independent fantasy datasets. Each pres
 - **Tutoring model:** SQL and result checking, feedback, staged hints and progress reporting.
 - **Interface:** browser-based story, company state, schema examples, SQL editor, results and controls.
 
-Implementation starts with one playable exercise, its SQL checking, hints, saved attempt and an order action; later steps add the remaining tutoring and game features. The prototype runs locally without account registration using a small Python application, SQLite and a browser interface. It stores separate local save slots and exports learning activity as CSV. Exported queries can contain text typed by learners and must be checked before sharing.
+Implementation starts with one playable exercise, its SQL checking, hints, saved attempt and an order action; later steps add the remaining tutoring and game features. The prototype runs locally in a browser without account registration, using HTML, JavaScript and CSS. SQLite runs in the browser through its JavaScript/WebAssembly library. IndexedDB stores separate local save slots, and the application exports learning activity as CSV. Exported queries can contain text typed by learners and must be checked before sharing.
 
 ## Evaluation
 

@@ -2,13 +2,15 @@
 
 **Learn SQL by running a fantasy trading company.**
 
-TradeQuery is a planned local web-based intelligent tutoring system for SQL beginners. Players hire warehouse workers, buy goods, assemble customer orders and learn to query the company's data. The setting is medieval fantasy with dark humour.
+TradeQuery is a planned local web-based intelligent tutoring system for SQL beginners, developed in HTML, JavaScript and CSS. Players hire warehouse workers, buy goods, assemble customer orders and learn to query the company's data. The setting is medieval fantasy with dark humour.
 
 ![Concept art showing the company office and SQL exercise interface](course%20documentation/gamePic.png)
 
 The story combines 12 SQL exercises with an economy, customer orders and employees with different strengths and risks. It teaches `SELECT`, `WHERE`, `JOIN`, `COUNT` and `SUM` through short examples, feedback and staged hints. A short pre-test and post-test assess the same skills in separate game contexts.
 
 The project is in the specification stage. The first-stage design defines the scenario, complete initial catalog, tutoring exercises, assessments and rules; the application and database have not yet been implemented. Implementation starts with one playable SQL exercise, its feedback and saved attempt, and an order action; the rest of the agreed scenario follows in small steps.
+
+The application is intended to run in the browser, with SQLite via JavaScript/WebAssembly and local saves in IndexedDB.
 
 ## Documentation
 
