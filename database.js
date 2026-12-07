@@ -77,7 +77,7 @@ id INTEGER PRIMARY KEY CHECK (id = 1),
 name TEXT NOT NULL CHECK (length(trim(name)) > 0),
 gold INTEGER NOT NULL,
 current_day INTEGER NOT NULL CHECK (current_day >= 1),
-current_hour INTERGER NOT NULL CHECK (current_hour BETWEEN 0 AND 23)
+current_hour INTEGER NOT NULL CHECK (current_hour BETWEEN 0 AND 23)
 );
 
 CREATE TABLE employee_records (
@@ -91,7 +91,7 @@ daily_wage INTEGER NOT NULL CHECK (daily_wage >= 0),
 shift_hours INTEGER NOT NULL CHECK (shift_hours > 0),
 light_speed INTEGER NOT NULL CHECK (light_speed > 0),
 heavy_speed INTEGER NOT NULL CHECK (heavy_speed > 0),
-age_days INTEGER NOT NULL CHECK (age_days >= 0)
+age_days INTEGER CHECK (age_days IS NULL OR age_days >= 0)
 );
 
 CREATE TABLE product_catalog (
@@ -232,3 +232,213 @@ LEFT JOIN order_item_records AS i ON i.order_id = pos.order_id AND i.product_id 
 LEFT JOIN selected AS s ON s.order_id = pos.order_id AND s.product_id = pos.product_id
 WHERE o.status IN ('accepted', 'completed');
 `;
+
+function chooseSupplierIds() {
+    //collect all possible variants from 5 suppliers that are covering all of the products
+    const combintions = [];
+
+    for (let a = 1; a <= 6; a++) {
+        for (let b = a + 1; b <=7; b ++) {
+            for (c = b + 1; c <=8; c++) {
+                for (d = c + 1; d <=8; d++) {
+                    for (e = d + 1; e <=8; e++) {
+                        const ids = [a, b, c, d, e];
+                        const coveredProducts = new Set();
+
+                        for (const od of ids) {
+                            coveredProducts.add(id);
+                            coveredProducts.add((id % 10) + 1);
+                            coveredProducts.add(((id + 4) % 10) +1);
+                        }
+
+                        if (coveredProducts.size === 10) {
+                            combinations(ids);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    return combintions[crypto.randomInt(combintions.length)];
+}
+
+function chooseOrderIds() {
+    const ids = Array.from({ length: 20}, (_, index) => index + 1);
+
+    //Fisher - Jeits
+    for (let i = ids.length - 1; i > 0; i--) {
+        const j = crypto.randomInt(i + 1);
+        [ids[i], ids[j]] = [ids[j], ids[i]];
+    }
+
+    return ids.slice(0,5);
+}
+
+function seedDatabase(db, companyName) {
+  const selectedSuppliers = new Set(chooseSupplierIds());
+  const selectedOrders = new Set(chooseOrderIds());
+
+  db.prepare(`
+    INSERT INTO company (id, name, gold, current_day, current_hour)
+    VALUES (1, ?, 150, 1, 8)
+  `).run(companyName);
+
+  const insertEmployee = db.prepare(`
+    INSERT INTO employee_records (
+      name, type, status, available, hire_cost, daily_wage,
+      shift_hours, light_speed, heavy_speed, age_days
+    )
+    VALUES (?, ?, 'candidate', 1, ?, ?, ?, ?, ?, ?)
+  `);
+
+  for (const [name, type, hireCost, wage, shift, light, heavy] of candidates) {
+    const age = type === "Goblin" ? crypto.randomInt(6) : null;
+
+    insertEmployee.run(
+      name, type, hireCost, wage, shift, light, heavy, age
+    );
+  }
+
+  const insertProduct = db.prepare(`
+    INSERT INTO product_catalog (id, name, weight, base_price)
+    VALUES (?, ?, ?, ?)
+  `);
+
+  const insertStock = db.prepare(`
+    INSERT INTO stock (product_id, quantity)
+    VALUES (?, 0)
+  `);
+
+  products.forEach(([name, weight, price], index) => {
+    const id = index + 1;
+    insertProduct.run(id, name, weight, price);
+    insertStock.run(id);
+  });
+
+  const insertSupplier = db.prepare(`
+    INSERT INTO supplier_catalog (
+      id, name, delivery_hours, tariff, available
+    )
+    VALUES (?, ?, ?, ?, ?)
+  `);
+
+  const insertOffer = db.prepare(`
+    INSERT INTO offer_catalog (supplier_id, product_id, unit_price)
+    VALUES (?, ?, ?)
+  `);
+
+  suppliers.forEach(([name, hours, tariff], index) => {
+    const supplierId = index + 1;
+
+    insertSupplier.run(
+      supplierId,
+      name,
+      hours,
+      tariff,
+      selectedSuppliers.has(supplierId) ? 1 : 0
+    );
+
+    const offeredProductIds = [
+      supplierId,
+      (supplierId % 10) + 1,
+      ((supplierId + 4) % 10) + 1,
+    ];
+
+    offeredProductIds.forEach((productId, offset) => {
+      const basePrice = products[productId - 1][2];
+      insertOffer.run(supplierId, productId, basePrice + offset);
+    });
+  });
+
+  const insertCustomer = db.prepare(`
+    INSERT INTO customer_catalog (id, name, address)
+    VALUES (?, ?, ?)
+  `);
+
+  customers.forEach(([name, address], index) => {
+    insertCustomer.run(index + 1, name, address);
+  });
+
+  const insertOrder = db.prepare(`
+    INSERT INTO order_catalog (
+      id, customer_id, status, payment, deadline_days, accepted_at
+    )
+    VALUES (?, ?, ?, ?, ?, NULL)
+  `);
+
+  const insertOrderItem = db.prepare(`
+    INSERT INTO order_item_records (order_id, product_id, quantity)
+    VALUES (?, ?, ?)
+  `);
+
+  orderCatalog.forEach(([payment, days, items], index) => {
+    const orderId = index + 1;
+    const customerId = (index % 5) + 1;
+    const status = selectedOrders.has(orderId) ? "available" : "hidden";
+
+    insertOrder.run(orderId, customerId, status, payment, days);
+
+    for (const [productId, quantity] of items) {
+      insertOrderItem.run(orderId, productId, quantity);
+    }
+  });
+
+  const insertProgress = db.prepare(`
+    INSERT INTO exercise_progress (exercise_id, completed)
+    VALUES (?, 0)
+  `);
+
+  for (let id = 1; id <= 12; id++) {
+    insertProgress.run(id);
+  }
+}
+
+
+// file - path to the memory for tests; only new files no override
+// returns opend connection; after the work should be called db.close()
+function createGame(filename, companyName) {
+  if (typeof companyName !== "string" || companyName.trim() === "") {
+    throw new Error("Enter the company name");
+  }
+
+  if (typeof filename !== "string" || filename.trim() === "") {
+    throw new Error("enter the path to the file");
+  }
+
+  if (filename !== ":memory:") {
+    mkdirSync(path.dirname(filename), { recursive: true });
+    
+    // wx: create NEW file 
+    const file = openSync(filename, "wx");
+    closeSync(file);
+  }
+
+  const db = new DatabaseSync(filename);
+
+  try {
+    db.exec("PRAGMA foreign_keys = ON");
+    db.exec("BEGIN");
+
+    db.exec(schema);
+    seedDatabase(db, companyName.trim());
+
+    db.exec("COMMIT");
+    return db;
+  } catch (error) {
+    try {
+      db.exec("ROLLBACK");
+    } catch {
+      // if the transaction is not started - close connection
+    }
+
+    db.close();
+
+    // creded file used for diagnostic; existend not ovverided
+    throw error;
+  }
+}
+
+module.exports = {
+  createGame,
+};
