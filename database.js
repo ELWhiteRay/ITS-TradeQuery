@@ -235,7 +235,7 @@ WHERE o.status IN ('accepted', 'completed');
 
 function chooseSupplierIds() {
     //collect all possible variants from 5 suppliers that are covering all of the products
-    const combintions = [];
+    const combinations = [];
 
     for (let a = 1; a <= 6; a++) {
         for (let b = a + 1; b <=7; b ++) {
@@ -245,14 +245,14 @@ function chooseSupplierIds() {
                         const ids = [a, b, c, d, e];
                         const coveredProducts = new Set();
 
-                        for (const od of ids) {
+                        for (const id of ids) {
                             coveredProducts.add(id);
                             coveredProducts.add((id % 10) + 1);
                             coveredProducts.add(((id + 4) % 10) +1);
                         }
 
                         if (coveredProducts.size === 10) {
-                            combinations(ids);
+                            combinations.push(ids);
                         }
                     }
                 }
@@ -260,7 +260,7 @@ function chooseSupplierIds() {
         }
     }
 
-    return combintions[crypto.randomInt(combintions.length)];
+return combinations[crypto.randomInt(combinations.length)];
 }
 
 function chooseOrderIds() {
