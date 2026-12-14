@@ -5,7 +5,7 @@ const M_ROWS = 100;
 const M_COLUMNS = 20;
 const M_LENGTH = 10000;
 
-const ALLOWED_FUNCTIONS = new Set([
+const ALLOWED_FUNCS = new Set([
   "abs",
   "coalesce",
   "ifnull",
@@ -23,7 +23,7 @@ const ALLOWED_FUNCTIONS = new Set([
 
 // checks for a single SQL statement and detects the SELECT keyword
 //scanner skips comments, string literals, and quoted identifiers
- //It does NOT validate SQL syntax
+ //It doesn't validate SQL syntax
 function inspectSql(sql) {
   let index = 0;
   let ended = false;
@@ -43,9 +43,7 @@ function inspectSql(sql) {
     if (char === "-" && next === "-") {
       index += 2;
 
-      while (index < sql.length && sql[index] !== "\n") {
-        index++;
-      }
+      while (index < sql.length && sql[index] !== "\n") index++;
 
       continue;
     }
@@ -54,9 +52,7 @@ function inspectSql(sql) {
     if (char === "/" && next === "*") {
       const end = sql.indexOf("*/", index + 2);
 
-      if (end === -1) {
-        throw new Error("Unclosed block comment");
-      }
+      if (end === -1) throw new Error("Unclosed block comment");
 
       index = end + 2;
       continue;
@@ -64,9 +60,7 @@ function inspectSql(sql) {
 
     // semicolon may terminate the only statement
     if (char === ";") {
-      if (ended) {
-        throw new Error("Only one SQL statement is allowed");
-      }
+      if (ended) throw new Error("Only one SQL statement is allowed");
 
       ended = true;
       index++;
@@ -74,9 +68,7 @@ function inspectSql(sql) {
     }
 
     // anything except whitespace or comments after a semicolon is rejected
-    if (ended) {
-      throw new Error("Only one SQL statement is allowed");
-    }
+    if (ended) throw new Error("Only one SQL statement is allowed");
 
     // Skip string literals and quoted identifiers.
     if (char === "'" || char === '"' || char === "`" || char === "[") {
@@ -101,9 +93,7 @@ function inspectSql(sql) {
         index++;
       }
 
-      if (!closed) {
-        throw new Error("Unclosed string or quoted identifier");
-      }
+      if (!closed) throw new Error("Unclosed string or quoted identifier");
 
       continue;
     }
@@ -113,12 +103,7 @@ function inspectSql(sql) {
       const start = index;
       index++;
 
-      while (
-        index < sql.length &&
-        /[A-Za-z0-9_$]/.test(sql[index])
-      ) {
-        index++;
-      }
+      while (index < sql.length && /[A-Za-z0-9_$]/.test(sql[index])) index++;
 
       words.push(sql.slice(start, index).toUpperCase());
       continue;
@@ -132,7 +117,7 @@ function inspectSql(sql) {
   };
 }
 
-function createSnapshot(employees) {
+function createSnap(employees) {
   const db = new DatabaseSync(":memory:");
 
   db.exec(`
@@ -169,24 +154,21 @@ function createSnapshot(employees) {
 
 function installReadOnlyAuthorizer(db) {
   db.setAuthorizer((action, arg1, arg2, databaseName) => {
-    if (action === constants.SQLITE_SELECT) {
-      return constants.SQLITE_OK;
-    }
+    if (action === constants.SQLITE_SELECT) return constants.SQLITE_OK;
+    
 
     if (action === constants.SQLITE_READ) {
       const allowed =
-        databaseName === "main" &&
-        arg1 === "employees";
+        (databaseName === "main" || (databaseName === null && arg2 ==="")) && arg1 === "employees";
 
       return allowed ? constants.SQLITE_OK : constants.SQLITE_DENY;
     }
 
-    if (action === constants.SQLITE_FUNCTION) {
+    if (action === constants.SQLITE_FUNC) {
       const functionName = String(arg2 || "").toLowerCase();
 
-      return ALLOWED_FUNCTIONS.has(functionName)
-        ? constants.SQLITE_OK
-        : constants.SQLITE_DENY;
+      return ALLOWED_FUNCS.has(functionName)
+        ? constants.SQLITE_OK : constants.SQLITE_DENY;
     }
 
     // Reject every operation not explicitly allowed above
@@ -201,31 +183,20 @@ function executeQuery(db, sql) {
 
   const columns = statement.columns().map((column) => column.name);
 
-  if (columns.length === 0) {
-    throw new Error("The query must return columns");
-  }
+  if (columns.length === 0) throw new Error("The query must return columns");
 
-  if (columns.length > M_COLUMNS) {
-    throw new Error(`The result exceeds ${M_COLUMNS} columns`);
-  }
-
+  if (columns.length > M_COLUMNS) throw new Error(`The result exceeds ${M_COLUMNS} columns`);
+  
   const rows = [];
 
   for (const row of statement.iterate()) {
-    if (rows.length >= M_ROWS) {
-      throw new Error(`The result exceeds ${M_ROWS} rows`);
-    }
+    if (rows.length >= M_ROWS) throw new Error(`The result exceeds ${M_ROWS} rows`);
 
     const safeRow = row.map((value) => {
-      if (value === null || typeof value === "number") {
-        return value;
-      }
+      if (value === null || typeof value === "number") return value;
 
       if (typeof value === "string") {
-        if (value.length > M_LENGTH) {
-          throw new Error("A result value is too large");
-        }
-
+        if (value.length > M_LENGTH) throw new Error("A result value is too large");
         return value;
       }
 
@@ -239,18 +210,15 @@ function executeQuery(db, sql) {
 }
 
 function sameRows(actual, expected) {
-  if (
-    actual.columns.length !== expected.columns.length ||
-    actual.rows.length !== expected.rows.length
-  ) {
+  if (actual.columns.length !== expected.columns.length || actual.rows.length !== expected.rows.length) {
     return false;
   }
 
   // sort serialized rows to ignore row order while preserving duplicates
   const actualRows = actual.rows.map(JSON.stringify).sort();
-  const expectedRows = expected.rows.map(JSON.stringify).sort();
+  const expcRows = expected.rows.map(JSON.stringify).sort();
 
-  return actualRows.every((row, index) => row === expectedRows[index]);
+  return actualRows.every((row, index) => row === expcRows[index]);
 }
 
 let db;
@@ -260,7 +228,7 @@ try {
 
   const inspection = inspectSql(sql);
 
-  db = createSnapshot(employees);
+  db = createSnap(employees);
   installReadOnlyAuthorizer(db);
 
   const actual = executeQuery(db, sql);

@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+  <title>TradeQuery — SQL Exercise</title>
+
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <main class="container">
+    <header>
+      <h1>TradeQuery</h1>
+      <p>Learn SQL while running a fantasy trading company.</p>
+    </header>
+
+    <section aria-labelledby="task-title">
+      <h2 id="task-title">Exercise 1: Meet the candidates</h2>
+
+      <p>
+        Your company needs a warehouse worker.
+        Inspect the candidates before making a decision.
+      </p>
+
+      <p>
+        <strong>Task:</strong>
+        Show the name and type of every employee.
+        Return the columns in this order: name, type.
+      </p>
+    </section>
+
+    <section aria-labelledby="schema-title">
+      <h2 id="schema-title">Available table</h2>
+
+      <p><strong>employees</strong></p>
+
+      <ul>
+        <li><code>id</code> — employee ID</li>
+        <li><code>name</code> — employee name</li>
+        <li><code>type</code> — employee type</li>
+        <li><code>available</code> — whether the employee is available</li>
+        <li><code>hire_cost</code> — hiring cost</li>
+        <li><code>daily_wage</code> — daily wage</li>
+      </ul>
+
+      <p>
+        Example:
+        <code>SELECT name FROM employees;</code>
+      </p>
+    </section>
+
+    <section aria-labelledby="editor-title">
+      <h2 id="editor-title">SQL editor</h2>
+
+      <form id="query-form">
+        <label for="sql-input">Your SQL query</label>
+
+        <textarea
+          id="sql-input"
+          name="sql"
+          rows="6"
+          spellcheck="false"
+          placeholder="Write your SQL query here..."
+          required
+        ></textarea>
+
+        <button id="run-button" type="submit">
+          Run query
+        </button>
+      </form>
+
+      <p id="feedback" role="status" aria-live="polite"></p>
+    </section>
+
+    <section aria-labelledby="result-title">
+      <h2 id="result-title">Result</h2>
+
+      <div id="result-container">
+        <p>Run a query to see the result.</p>
+      </div>
+    </section>
+  </main>
+</body>
+</html>
