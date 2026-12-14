@@ -239,9 +239,9 @@ function chooseSupplierIds() {
 
     for (let a = 1; a <= 6; a++) {
         for (let b = a + 1; b <=7; b ++) {
-            for (c = b + 1; c <=8; c++) {
-                for (d = c + 1; d <=8; d++) {
-                    for (e = d + 1; e <=8; e++) {
+            for (let c = b + 1; c <=8; c++) {
+                for (let d = c + 1; d <=8; d++) {
+                    for (let e = d + 1; e <=8; e++) {
                         const ids = [a, b, c, d, e];
                         const coveredProducts = new Set();
 
@@ -264,7 +264,7 @@ return combinations[crypto.randomInt(combinations.length)];
 }
 
 function chooseOrderIds() {
-    const ids = Array.from({ length: 20}, (_, index) => index + 1);
+    const ids = Array.from({ length: 20}, (_, i) => i + 1);
 
     //Fisher - Jeits
     for (let i = ids.length - 1; i > 0; i--) {
@@ -310,8 +310,8 @@ function seedDatabase(db, companyName) {
     VALUES (?, 0)
   `);
 
-  products.forEach(([name, weight, price], index) => {
-    const id = index + 1;
+  products.forEach(([name, weight, price], i) => {
+    const id = i + 1;
     insertProduct.run(id, name, weight, price);
     insertStock.run(id);
   });
@@ -328,8 +328,8 @@ function seedDatabase(db, companyName) {
     VALUES (?, ?, ?)
   `);
 
-  suppliers.forEach(([name, hours, tariff], index) => {
-    const supplierId = index + 1;
+  suppliers.forEach(([name, hours, tariff], i) => {
+    const supplierId = i++;
 
     insertSupplier.run(
       supplierId,
@@ -356,8 +356,8 @@ function seedDatabase(db, companyName) {
     VALUES (?, ?, ?)
   `);
 
-  customers.forEach(([name, address], index) => {
-    insertCustomer.run(index + 1, name, address);
+  customers.forEach(([name, address], i) => {
+    insertCustomer.run(i++, name, address);
   });
 
   const insertOrder = db.prepare(`
@@ -372,9 +372,9 @@ function seedDatabase(db, companyName) {
     VALUES (?, ?, ?)
   `);
 
-  orderCatalog.forEach(([payment, days, items], index) => {
-    const orderId = index + 1;
-    const customerId = (index % 5) + 1;
+  orderCatalog.forEach(([payment, days, items], i) => {
+    const orderId = i++;
+    const customerId = (i % 5) + 1;
     const status = selectedOrders.has(orderId) ? "available" : "hidden";
 
     insertOrder.run(orderId, customerId, status, payment, days);
