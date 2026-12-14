@@ -23,7 +23,7 @@ const ALLOWED_FUNCS = new Set([
 
 // checks for a single SQL statement and detects the SELECT keyword
 //scanner skips comments, string literals, and quoted identifiers
- //It doesn't validate SQL syntax
+//It doesn't validate SQL syntax
 function inspectSql(sql) {
   let index = 0;
   let ended = false;
@@ -114,6 +114,7 @@ function inspectSql(sql) {
 
   return {
     hasSelect: words.includes("SELECT"),
+    hasWhere: words.includes("WHERE"),
   };
 }
 
@@ -145,7 +146,7 @@ function createSnap(employees) {
       employee.type,
       employee.available,
       employee.hire_cost,
-      employee.daily_wage
+      employee.daily_wage,
     );
   }
 
@@ -155,20 +156,21 @@ function createSnap(employees) {
 function installReadOnlyAuthorizer(db) {
   db.setAuthorizer((action, arg1, arg2, databaseName) => {
     if (action === constants.SQLITE_SELECT) return constants.SQLITE_OK;
-    
 
     if (action === constants.SQLITE_READ) {
       const allowed =
-        (databaseName === "main" || (databaseName === null && arg2 ==="")) && arg1 === "employees";
+        (databaseName === "main" || (databaseName === null && arg2 === "")) &&
+        arg1 === "employees";
 
       return allowed ? constants.SQLITE_OK : constants.SQLITE_DENY;
     }
 
-    if (action === constants.SQLITE_FUNC) {
+    if (action === constants.SQLITE_FUNCTION) {
       const functionName = String(arg2 || "").toLowerCase();
 
       return ALLOWED_FUNCS.has(functionName)
-        ? constants.SQLITE_OK : constants.SQLITE_DENY;
+        ? constants.SQLITE_OK
+        : constants.SQLITE_DENY;
     }
 
     // Reject every operation not explicitly allowed above
@@ -185,18 +187,21 @@ function executeQuery(db, sql) {
 
   if (columns.length === 0) throw new Error("The query must return columns");
 
-  if (columns.length > M_COLUMNS) throw new Error(`The result exceeds ${M_COLUMNS} columns`);
-  
+  if (columns.length > M_COLUMNS)
+    throw new Error(`The result exceeds ${M_COLUMNS} columns`);
+
   const rows = [];
 
   for (const row of statement.iterate()) {
-    if (rows.length >= M_ROWS) throw new Error(`The result exceeds ${M_ROWS} rows`);
+    if (rows.length >= M_ROWS)
+      throw new Error(`The result exceeds ${M_ROWS} rows`);
 
     const safeRow = row.map((value) => {
       if (value === null || typeof value === "number") return value;
 
       if (typeof value === "string") {
-        if (value.length > M_LENGTH) throw new Error("A result value is too large");
+        if (value.length > M_LENGTH)
+          throw new Error("A result value is too large");
         return value;
       }
 
@@ -210,7 +215,10 @@ function executeQuery(db, sql) {
 }
 
 function sameRows(actual, expected) {
-  if (actual.columns.length !== expected.columns.length || actual.rows.length !== expected.rows.length) {
+  if (
+    actual.columns.length !== expected.columns.length ||
+    actual.rows.length !== expected.rows.length
+  ) {
     return false;
   }
 
@@ -224,7 +232,7 @@ function sameRows(actual, expected) {
 let db;
 
 try {
-  const { sql, employees } = workerData;
+  const { sql, employees, exId: exerciseId = 1 } = workerData;
 
   const inspection = inspectSql(sql);
 
@@ -233,27 +241,51 @@ try {
 
   const actual = executeQuery(db, sql);
 
-  const expected = executeQuery(
-    db,
-    "SELECT name, type FROM employees"
-  );
+  const exercises = {
+    1: {
+      reference: "SELECT name, type FROM employees",
+      success: "Correct! You displayed the employees names and types!",
+    },
+
+    2: {
+      reference: `
+        SELECT id, name, type
+        FROM employees
+        WHERE available = 1
+      `,
+      success: "Correct! You found the available employees!",
+    },
+  };
+
+  const exercise = exercises[exerciseId];
+
+  if (!exercise) {
+    throw new Error("This exercise is not available yet.");
+  }
+
+  const expected = executeQuery(db, exercise.reference);
 
   let feedback;
 
   if (!inspection.hasSelect) {
     feedback = {
       correct: false,
-      message: "Use SELECT in your query.",
+      message: "Use SELECT in your query",
+    };
+  } else if (exerciseId === 2 && !inspection.hasWhere) {
+    feedback = {
+      correct: false,
+      message: "Use WHERE to filter the employees",
     };
   } else if (sameRows(actual, expected)) {
     feedback = {
       correct: true,
-      message: "Correct! You displayed the employees' names and types",
+      message: exercise.success,
     };
   } else {
     feedback = {
       correct: false,
-      message: "The query ran, but the result does not match the task",
+      message: "The query ran, but the result does not match the task.",
     };
   }
 

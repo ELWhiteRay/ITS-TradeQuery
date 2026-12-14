@@ -17,7 +17,9 @@ if (!companyName) {
   try {
     const db = createGame(filename, companyName);
 
-    const company = db.prepare(`
+    const company = db
+      .prepare(
+        `
       SELECT name, gold, current_day, current_hour
       FROM company
       WHERE id = 1

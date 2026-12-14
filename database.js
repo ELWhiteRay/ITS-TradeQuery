@@ -39,26 +39,168 @@ const customers = [
 ];
 // Format: [Prie, deadline in Days, [[id of product, amount],...]]
 const orderCatalog = [
-  [53, 4, [[1, 2], [6, 3]]],
-  [56, 5, [[2, 4], [3, 3]]],
-  [51, 3, [[4, 3], [5, 2]]],
-  [58, 4, [[7, 2], [3, 4]]],
-  [53, 5, [[8, 2], [6, 4]]],
-  [58, 3, [[9, 2], [2, 3]]],
-  [53, 4, [[10, 1], [5, 3]]],
-  [56, 5, [[3, 5], [4, 2]]],
-  [56, 3, [[7, 3], [6, 2]]],
-  [51, 4, [[1, 1], [9, 2]]],
-  [71, 5, [[8, 3], [5, 2]]],
-  [71, 3, [[2, 5], [10, 1]]],
-  [75, 4, [[4, 4], [7, 2]]],
-  [49, 5, [[3, 4], [6, 5]]],
-  [64, 3, [[9, 3], [8, 1]]],
-  [73, 4, [[10, 2], [1, 1]]],
-  [58, 5, [[5, 4], [4, 2]]],
-  [66, 3, [[7, 2], [8, 2]]],
-  [64, 4, [[2, 4], [6, 3], [9, 1]]],
-  [69, 5, [[3, 3], [4, 2], [10, 1]]],
+  [
+    53,
+    4,
+    [
+      [1, 2],
+      [6, 3],
+    ],
+  ],
+  [
+    56,
+    5,
+    [
+      [2, 4],
+      [3, 3],
+    ],
+  ],
+  [
+    51,
+    3,
+    [
+      [4, 3],
+      [5, 2],
+    ],
+  ],
+  [
+    58,
+    4,
+    [
+      [7, 2],
+      [3, 4],
+    ],
+  ],
+  [
+    53,
+    5,
+    [
+      [8, 2],
+      [6, 4],
+    ],
+  ],
+  [
+    58,
+    3,
+    [
+      [9, 2],
+      [2, 3],
+    ],
+  ],
+  [
+    53,
+    4,
+    [
+      [10, 1],
+      [5, 3],
+    ],
+  ],
+  [
+    56,
+    5,
+    [
+      [3, 5],
+      [4, 2],
+    ],
+  ],
+  [
+    56,
+    3,
+    [
+      [7, 3],
+      [6, 2],
+    ],
+  ],
+  [
+    51,
+    4,
+    [
+      [1, 1],
+      [9, 2],
+    ],
+  ],
+  [
+    71,
+    5,
+    [
+      [8, 3],
+      [5, 2],
+    ],
+  ],
+  [
+    71,
+    3,
+    [
+      [2, 5],
+      [10, 1],
+    ],
+  ],
+  [
+    75,
+    4,
+    [
+      [4, 4],
+      [7, 2],
+    ],
+  ],
+  [
+    49,
+    5,
+    [
+      [3, 4],
+      [6, 5],
+    ],
+  ],
+  [
+    64,
+    3,
+    [
+      [9, 3],
+      [8, 1],
+    ],
+  ],
+  [
+    73,
+    4,
+    [
+      [10, 2],
+      [1, 1],
+    ],
+  ],
+  [
+    58,
+    5,
+    [
+      [5, 4],
+      [4, 2],
+    ],
+  ],
+  [
+    66,
+    3,
+    [
+      [7, 2],
+      [8, 2],
+    ],
+  ],
+  [
+    64,
+    4,
+    [
+      [2, 4],
+      [6, 3],
+      [9, 1],
+    ],
+  ],
+  [
+    69,
+    5,
+    [
+      [3, 3],
+      [4, 2],
+      [10, 1],
+    ],
+  ],
 ];
 
 // naming: ["name", "type", hire cost, daily wage, shift hours, light speed, heavy speed]
@@ -234,55 +376,57 @@ WHERE o.status IN ('accepted', 'completed');
 `;
 
 function chooseSupplierIds() {
-    //collect all possible variants from 5 suppliers that are covering all of the products
-    const combinations = [];
+  //collect all possible variants from 5 suppliers that are covering all of the products
+  const combinations = [];
 
-    for (let a = 1; a <= 6; a++) {
-        for (let b = a + 1; b <=7; b ++) {
-            for (let c = b + 1; c <=8; c++) {
-                for (let d = c + 1; d <=8; d++) {
-                    for (let e = d + 1; e <=8; e++) {
-                        const ids = [a, b, c, d, e];
-                        const coveredProducts = new Set();
+  for (let a = 1; a <= 6; a++) {
+    for (let b = a + 1; b <= 7; b++) {
+      for (let c = b + 1; c <= 8; c++) {
+        for (let d = c + 1; d <= 9; d++) {
+          for (let e = d + 1; e <= 10; e++) {
+            const ids = [a, b, c, d, e];
+            const coveredProducts = new Set();
 
-                        for (const id of ids) {
-                            coveredProducts.add(id);
-                            coveredProducts.add((id % 10) + 1);
-                            coveredProducts.add(((id + 4) % 10) +1);
-                        }
-
-                        if (coveredProducts.size === 10) {
-                            combinations.push(ids);
-                        }
-                    }
-                }
+            for (const id of ids) {
+              coveredProducts.add(id);
+              coveredProducts.add((id % 10) + 1);
+              coveredProducts.add(((id + 4) % 10) + 1);
             }
-        }
-    }
 
-return combinations[crypto.randomInt(combinations.length)];
+            if (coveredProducts.size === 10) {
+              combinations.push(ids);
+            }
+          }
+        }
+      }
+    }
+  }
+
+  return combinations[crypto.randomInt(combinations.length)];
 }
 
 function chooseOrderIds() {
-    const ids = Array.from({ length: 20}, (_, i) => i + 1);
+  const ids = Array.from({ length: 20 }, (_, i) => i + 1);
 
-    //Fisher - Jeits
-    for (let i = ids.length - 1; i > 0; i--) {
-        const j = crypto.randomInt(i + 1);
-        [ids[i], ids[j]] = [ids[j], ids[i]];
-    }
+  //Fisher - Jeits
+  for (let i = ids.length - 1; i > 0; i--) {
+    const j = crypto.randomInt(i + 1);
+    [ids[i], ids[j]] = [ids[j], ids[i]];
+  }
 
-    return ids.slice(0,5);
+  return ids.slice(0, 5);
 }
 
 function seedDatabase(db, companyName) {
   const selectedSuppliers = new Set(chooseSupplierIds());
   const selectedOrders = new Set(chooseOrderIds());
 
-  db.prepare(`
+  db.prepare(
+    `
     INSERT INTO company (id, name, gold, current_day, current_hour)
     VALUES (1, ?, 150, 1, 8)
-  `).run(companyName);
+  `,
+  ).run(companyName);
 
   const insertEmployee = db.prepare(`
     INSERT INTO employee_records (
@@ -295,9 +439,7 @@ function seedDatabase(db, companyName) {
   for (const [name, type, hireCost, wage, shift, light, heavy] of candidates) {
     const age = type === "Goblin" ? crypto.randomInt(6) : null;
 
-    insertEmployee.run(
-      name, type, hireCost, wage, shift, light, heavy, age
-    );
+    insertEmployee.run(name, type, hireCost, wage, shift, light, heavy, age);
   }
 
   const insertProduct = db.prepare(`
@@ -329,14 +471,14 @@ function seedDatabase(db, companyName) {
   `);
 
   suppliers.forEach(([name, hours, tariff], i) => {
-    const supplierId = i++;
+    const supplierId = i + 1;
 
     insertSupplier.run(
       supplierId,
       name,
       hours,
       tariff,
-      selectedSuppliers.has(supplierId) ? 1 : 0
+      selectedSuppliers.has(supplierId) ? 1 : 0,
     );
 
     const offeredProductIds = [
@@ -357,7 +499,7 @@ function seedDatabase(db, companyName) {
   `);
 
   customers.forEach(([name, address], i) => {
-    insertCustomer.run(i++, name, address);
+    insertCustomer.run(i + 1, name, address);
   });
 
   const insertOrder = db.prepare(`
@@ -373,7 +515,7 @@ function seedDatabase(db, companyName) {
   `);
 
   orderCatalog.forEach(([payment, days, items], i) => {
-    const orderId = i++;
+    const orderId = i + 1;
     const customerId = (i % 5) + 1;
     const status = selectedOrders.has(orderId) ? "available" : "hidden";
 
@@ -389,27 +531,22 @@ function seedDatabase(db, companyName) {
     VALUES (?, 0)
   `);
 
-  for (let id = 1; id <= 12; id++) {
-    insertProgress.run(id);
-  }
+  for (let id = 1; id <= 12; id++) insertProgress.run(id);
 }
-
 
 // file - path to the memory for tests; only new files no override
 // returns opend connection; after the work should be called db.close()
 function createGame(filename, companyName) {
-  if (typeof companyName !== "string" || companyName.trim() === "") {
+  if (typeof companyName !== "string" || companyName.trim() === "")
     throw new Error("Enter the company name");
-  }
 
-  if (typeof filename !== "string" || filename.trim() === "") {
+  if (typeof filename !== "string" || filename.trim() === "")
     throw new Error("enter the path to the file");
-  }
 
   if (filename !== ":memory:") {
     mkdirSync(path.dirname(filename), { recursive: true });
-    
-    // wx: create NEW file 
+
+    // wx: create NEW file
     const file = openSync(filename, "wx");
     closeSync(file);
   }

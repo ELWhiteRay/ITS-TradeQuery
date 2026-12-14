@@ -3,6 +3,11 @@ const path = require("node:path");
 const fs = require("node:fs");
 const { DatabaseSync } = require("node:sqlite");
 const { runQuery } = require("./query-runner");
+const {
+  getGameState,
+  completeExercise,
+  hireEmployee,
+} = require("./game-actions");
 
 const HOST = "127.0.0.1";
 const PORT = 3000;
@@ -27,7 +32,8 @@ if (!fs.existsSync(savePath)) {
 let db;
 
 try {
-  db = new DatabaseSync(savePath, { readOnly: true });
+  db = new DatabaseSync(savePath);
+  db.exec("PRAGMA foreign_keys = ON"); // to save data on server side
 
   // Check game DB compatablity
   db.prepare("SELECT id, name, type FROM employees LIMIT 1").all();
@@ -117,6 +123,22 @@ const server = http.createServer(async (request, response) => {
     return;
   }
 
+  if (request.method === "GET" && route === "/api/state") {
+    try {
+      sendJson(response, 200, {
+        ok: true,
+        state: getGameState(db),
+      });
+    } catch {
+      sendJson(response, 500, {
+        ok: false,
+        message: "couldn't read game state",
+      });
+    }
+
+    return;
+  }
+
   if (request.method === "POST" && route === "/api/query") {
     const origin = request.headers.origin;
 
@@ -154,7 +176,7 @@ const server = http.createServer(async (request, response) => {
       if (!response.destroyed) {
         sendJson(response, 400, {
           ok: false,
-          message: "Invalid request.",
+          message: "Invalid request",
         });
       }
 
@@ -168,34 +190,115 @@ const server = http.createServer(async (request, response) => {
     ) {
       sendJson(response, 400, {
         ok: false,
-        message: `Enter a query of up to ${M_SQL} characters.`,
+        message: `Enter a query of up to ${M_SQL} characters`,
       });
       return;
     }
+    const exerciseId = getGameState(db).currentExercise;
 
+    if (exerciseId === null) {
+      sendJson(response, 400, {
+        ok: false,
+        message: "There is no active SQL exercise yet.",
+      });
+      return;
+    }
+    
     // read a fresh snapshot for every attempt
     let employees;
 
     try {
-      employees = db.prepare(`
+      employees = db
+        .prepare(
+          `
         SELECT id, name, type, available, hire_cost, daily_wage
         FROM employees
-      `).all();
+      `,
+        )
+        .all();
     } catch {
       sendJson(response, 500, {
         ok: false,
-        message: "Could not read the game data",
+        message: "Couldn't read the game data",
       });
       return;
     }
 
     activeQueries++;
-
+    //saves the result only for actual ex
     try {
-      const result = await runQuery(payload.sql, employees);
-      sendJson(response, 200, result);
+      const result = await runQuery(payload.sql, employees, exerciseId);
+
+      if (result.ok && result.feedback.correct) {
+        const completed = completeExercise(db, exerciseId);
+
+        if (!completed) {
+          sendJson(response, 409, {
+            ok: false,
+            message: "The exercise has already changed. Please try again.",
+          });
+          return;
+        }
+      }
+
+      sendJson(response, 200, {
+        ...result,
+        state: getGameState(db),
+      });
     } finally {
       activeQueries--;
+    }
+
+    return;
+  }
+
+  if (request.method === "POST" && route === "/api/hire") {
+    const origin = request.headers.origin;
+
+    if (origin && origin !== `http://${HOST}:${PORT}`) {
+      sendJson(response, 403, {
+        ok: false,
+        message: "Request origin is not allowed.",
+      });
+      return;
+    }
+
+    if (!request.headers["content-type"]?.startsWith("application/json")) {
+      sendJson(response, 415, {
+        ok: false,
+        message: "Expected a JSON request.",
+      });
+      return;
+    }
+
+    let payload;
+
+    try {
+      const body = await readBody(request);
+      payload = JSON.parse(body);
+    } catch {
+      if (!response.destroyed) {
+        sendJson(response, 400, {
+          ok: false,
+          message: "Invalid request.",
+        });
+      }
+
+      return;
+    }
+
+    try {
+      const result = hireEmployee(db, payload.employeeId);
+
+      sendJson(response, 200, {
+        ok: true,
+        ...result,
+      });
+    } catch (error) {
+      sendJson(response, 400, {
+        ok: false,
+        message: error.message,
+      });
     }
 
     return;
