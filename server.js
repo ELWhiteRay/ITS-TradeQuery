@@ -2,11 +2,11 @@ const http = require("node:http");
 const path = require("node:path");
 const fs = require("node:fs");
 const { DatabaseSync } = require("node:sqlite");
-const { runQuery } = require("./query-runner");
+const tutor = require("./tutor");
 const orderFlow = require("./order-flow");
 const {
   getGameState,
-  completeExercise,
+
   hireEmployee,
   acceptOrder,
 } = require("./game-actions");
@@ -36,9 +36,8 @@ let db;
 try {
   db = new DatabaseSync(savePath);
   db.exec("PRAGMA foreign_keys = ON"); // to save data on server side
-  db.exec("CREATE TABLE IF NOT EXISTS order_checkpoints (id INTEGER PRIMARY KEY, order_id INTEGER NOT NULL REFERENCES order_catalog(id), snapshot TEXT NOT NULL)");
-
   orderFlow.initialize(db);
+  tutor.initialize(db);
 
   // Check game DB compatablity
   db.prepare("SELECT id, name, type FROM employees LIMIT 1").all();
@@ -65,6 +64,8 @@ const staticFiles = {
 let activeQueries = 0;
 
 function sendJson(response, status, data) {
+  if (data.state)
+    data.state.tutor = tutor.report(db, data.state.currentExercise);
   response.writeHead(status, {
     "Content-Type": "application/json; charset=utf-8",
     "Cache-Control": "no-store",
@@ -144,7 +145,10 @@ const server = http.createServer(async (request, response) => {
     return;
   }
 
-  if (request.method === "POST" && route === "/api/query") {
+  if (
+    request.method === "POST" &&
+    ["/api/query", "/api/hint"].includes(route)
+  ) {
     const origin = request.headers.origin;
 
     // Accept browser requests only from this local app
@@ -188,94 +192,58 @@ const server = http.createServer(async (request, response) => {
       return;
     }
 
-    if (
-      typeof payload.sql !== "string" ||
-      payload.sql.trim() === "" ||
-      payload.sql.length > M_SQL
-    ) {
-      sendJson(response, 400, {
+    if (!payload || typeof payload !== "object") {
+      return sendJson(response, 400, {
         ok: false,
-        message: `Enter a query of up to ${M_SQL} characters`,
+        message: "Invalid request",
       });
-      return;
     }
-    const exerciseId = getGameState(db).currentExercise;
-
-    if (exerciseId === null) {
-      sendJson(response, 400, {
-        ok: false,
-        message: "There is no active SQL exercise yet.",
-      });
-      return;
-    }
-    
-    // read a fresh snapshot for every attempt
-    let employees;
-
-    try {
-      employees = db
-        .prepare(
-          `
-        SELECT id, name, type, available, hire_cost, daily_wage
-        FROM employees
-      `,
-        )
-        .all();
-    } catch {
-      sendJson(response, 500, {
-        ok: false,
-        message: "Couldn't read the game data",
-      });
-      return;
-    }
-
     activeQueries++;
-    //saves the result only for actual ex
     try {
-      const orders = db.prepare("SELECT id, customer_id, status, payment, accepted_at FROM orders").all();
-      const flowState = orderFlow.state(db);
-      const tables = {
-        supplier_offers: db.prepare("SELECT * FROM supplier_offers").all(),
-        assembly_check: db.prepare("SELECT * FROM assembly_check").all(),
-        reviews: db.prepare("SELECT * FROM reviews").all(),
-      };
-      const result = await runQuery(payload.sql, employees, exerciseId, orders, tables, flowState);
-
-      if (result.ok && result.feedback.correct) {
-        const completed = completeExercise(db, exerciseId);
-
-        if (!completed) {
-          sendJson(response, 409, {
-            ok: false,
-            message: "The exercise has already changed. Please try again.",
-          });
-          return;
-        }
+      if (route === "/api/hint") {
+        tutor.hint(db, payload.exerciseId, payload.level, payload.skill);
+        return sendJson(response, 200, { ok: true, state: getGameState(db) });
       }
-
-      sendJson(response, 200, {
-        ...result,
-        state: getGameState(db),
-      });
+      if (
+        typeof payload.sql !== "string" ||
+        !payload.sql.trim() ||
+        payload.sql.length > M_SQL
+      )
+        throw Error(`Enter a query of up to ${M_SQL} characters.`);
+      const result = await tutor.submit(db, payload);
+      sendJson(response, 200, { ...result, state: getGameState(db) });
+    } catch (error) {
+      sendJson(response, 400, { ok: false, message: error.message });
     } finally {
       activeQueries--;
     }
-
     return;
   }
 
   if (request.method === "POST" && route === "/api/order-action") {
-    if (request.headers.origin && request.headers.origin !== `http://${HOST}:${PORT}`) {
-      sendJson(response, 403, { ok: false, message: "Request origin is not allowed." }); return;
+    if (
+      request.headers.origin &&
+      request.headers.origin !== `http://${HOST}:${PORT}`
+    ) {
+      sendJson(response, 403, {
+        ok: false,
+        message: "Request origin is not allowed.",
+      });
+      return;
     }
     if (!request.headers["content-type"]?.startsWith("application/json")) {
-      sendJson(response, 415, { ok: false, message: "Expected a JSON request." }); return;
+      sendJson(response, 415, {
+        ok: false,
+        message: "Expected a JSON request",
+      });
+      return;
     }
     try {
       const body = JSON.parse(await readBody(request));
       const actions = {
         selectProduct: () => orderFlow.chooseProduct(db, body.productId),
-        buy: () => orderFlow.buy(db, body.supplierId, body.productId, body.quantity),
+        buy: () =>
+          orderFlow.buy(db, body.supplierId, body.productId, body.quantity),
         advance: () => orderFlow.advance(db, body.target),
         assemble: () => orderFlow.assemble(db, body.workerId, body.quantities),
         correct: () => orderFlow.correct(db, body.productId, body.change),
@@ -285,12 +253,16 @@ const server = http.createServer(async (request, response) => {
       actions[body.action]();
       sendJson(response, 200, { ok: true, state: getGameState(db) });
     } catch (error) {
-      if (!response.destroyed) sendJson(response, 400, { ok: false, message: error.message });
+      if (!response.destroyed)
+        sendJson(response, 400, { ok: false, message: error.message });
     }
     return;
   }
 
-  if (request.method === "POST" && (route === "/api/hire" || route === "/api/accept-order")) {
+  if (
+    request.method === "POST" &&
+    (route === "/api/hire" || route === "/api/accept-order")
+  ) {
     const origin = request.headers.origin;
 
     if (origin && origin !== `http://${HOST}:${PORT}`) {
@@ -326,7 +298,10 @@ const server = http.createServer(async (request, response) => {
     }
 
     try {
-      const result = route === "/api/hire" ? hireEmployee(db, payload.employeeId) : acceptOrder(db, payload.orderId);
+      const result =
+        route === "/api/hire"
+          ? hireEmployee(db, payload.employeeId)
+          : acceptOrder(db, payload.orderId);
 
       sendJson(response, 200, {
         ok: true,

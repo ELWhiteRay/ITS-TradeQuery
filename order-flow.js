@@ -2,6 +2,11 @@ const { getGameState } = require('./game-actions');
 
 function initialize(db) {
   db.exec(`
+    CREATE TABLE IF NOT EXISTS order_checkpoints (
+      id INTEGER PRIMARY KEY,
+      order_id INTEGER NOT NULL REFERENCES order_catalog(id),
+      snapshot TEXT NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS first_order_flow (
       id INTEGER PRIMARY KEY CHECK(id = 1), order_id INTEGER NOT NULL REFERENCES order_catalog(id),
       product_id INTEGER REFERENCES product_catalog(id), assembly_status TEXT NOT NULL DEFAULT 'none',

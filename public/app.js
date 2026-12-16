@@ -181,8 +181,8 @@ function showMessage(element, massage, type = "") {
   element.className = type;
 }
 
-function showResult(columns, rows) {
-  resultContainer.replaceChildren();
+function showResult(columns, rows, target = resultContainer) {
+  target.replaceChildren();
 
   const wrapper = document.createElement("div");
   wrapper.className = "table-wrapper";
@@ -217,21 +217,50 @@ function showResult(columns, rows) {
 
   table.appendChild(body);
   wrapper.appendChild(table);
-  resultContainer.appendChild(wrapper);
+  target.appendChild(wrapper);
 
   if (rows.length === 0) {
     const emptyMessage = document.createElement("p");
     emptyMessage.textContent = "The query returned no rows.";
-    resultContainer.appendChild(emptyMessage);
+    target.appendChild(emptyMessage);
+  }
+}
+
+function renderNextStep(state) {
+  const panel = document.querySelector("#next-step");
+  const link = document.querySelector("#next-link");
+  const firstHire = state.canHire && !state.hiredEmployees.length;
+  document.querySelector("#hire-instructions").textContent = firstHire
+    ? "Hire one candidate to unlock Exercise 3. A second hire is optional."
+    : "You can hire a second worker or continue with your current team.";
+  panel.hidden = false;
+  if (state.currentExercise) {
+    link.href = "#task-title";
+    link.textContent = "View " + taskTitle.textContent;
+  } else if (firstHire) {
+    link.href = "#hire-section";
+    link.textContent = "Next step: hire a worker to unlock Exercise 3";
+  } else if (state.orderFlow?.review) {
+    link.href = "#progress";
+    link.textContent = "View your learning progress";
+  } else if (state.orderFlow) {
+    link.href = "#flow-section";
+    link.textContent = "Next step: continue with order actions";
+  } else if (state.availableOrders.length) {
+    link.href = "#orders-section";
+    link.textContent = "Next step: accept an order to continue";
+  } else {
+    panel.hidden = true;
   }
 }
 
 function renderState(state) {
   const { company, currentExercise } = state;
+  renderTutor(state);
   renderFlow(state);
 
   ordersSection.hidden =
-    state.availableOrders.length === 0 || state.acceptedOrder !== null;
+    state.availableOrders.length === 0 || !!state.orderFlow;
   ordersList.replaceChildren();
   for (const order of state.availableOrders) {
     const item = document.createElement("p");
@@ -311,7 +340,7 @@ function renderState(state) {
 
     case 5:
       taskTitle.textContent = "Exercise 5: Inspect the assembly";
-      taskDescription.textContent = `For :order_id (value ${state.orderFlow.order_id}), show product_name, required_quantity, selected_quantity and damaged_quantity for mismatched or damaged items.`;
+      taskDescription.textContent = `Use WHERE, AND and OR. For :order_id (value ${state.orderFlow.order_id}), show product_name, required_quantity, selected_quantity and damaged_quantity for mismatched or damaged items.`;
       break;
 
     case 6:
@@ -335,7 +364,7 @@ function renderState(state) {
         taskTitle.textContent = "Choose an employee";
 
         taskDescription.textContent =
-          "You can hire up to two employees. Choose a candidate below.";
+          "Hire one worker to unlock Exercise 3. A second hire is optional.";
       } else {
         taskTitle.textContent = "Your first employee is ready";
 
@@ -347,6 +376,7 @@ function renderState(state) {
   runButton.disabled = currentExercise === null;
 
   hireSection.hidden = !state.canHire;
+  renderNextStep(state);
 
   employeeSelect.replaceChildren();
 
@@ -372,6 +402,132 @@ function renderState(state) {
   }
 }
 
+let activeExercise;
+const nextHint = document.querySelector("#next-hint");
+const progress = document.querySelector("#progress");
+
+async function postTutor(url, data) {
+  const response = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data),
+  });
+  const result = await response.json();
+  if (!response.ok) throw Error(result.message);
+  return result;
+}
+
+nextHint.addEventListener("click", async () => {
+  nextHint.disabled = true;
+  try {
+    const level = document.querySelector("#hints").childElementCount + 1;
+    const result = await postTutor("/api/hint", { exerciseId: activeExercise, level, skill: nextHint.dataset.skill });
+    renderTutor(result.state);
+  } catch (error) {
+    showMessage(feedback, error.message, "error");
+  } finally {
+    nextHint.disabled = false;
+  }
+});
+
+function renderTutor({ tutor, currentExercise }) {
+  activeExercise = currentExercise;
+  const { exercises, skills, hints } = tutor;
+  const done = exercises.filter(row => row.completed).length;
+  const active = exercises.find(row => row.id === currentExercise);
+  const lesson = document.querySelector("#lesson");
+  lesson.hidden = !active;
+  lesson.textContent = active
+    ? active.ratings.map(r => skills.find(s => s.skill === r.skill).lesson).join(" ") +
+      " Attempts: " + active.attempts
+    : "";
+  nextHint.dataset.skill = tutor.focus || "";
+  document.querySelector("#hint-title").textContent = tutor.focus + " hints";
+  document.querySelector("#help").hidden = !hints.length;
+  document.querySelector("#hints").replaceChildren(...hints.map(text => {
+    const li = document.createElement("li");
+    li.textContent = text;
+    return li;
+  }));
+  nextHint.hidden = hints.length >= 3;
+  nextHint.textContent = `Show hint ${hints.length + 1} of 3`;
+
+  document.querySelector("#progress-title").textContent = `Learning progress · ${done} of 6 complete`;
+  if (done === 6) progress.open = true;
+  const body = document.querySelector("#progress-rows");
+  body.replaceChildren();
+  for (const row of exercises) {
+    const tr = body.insertRow();
+    const status = row.completed ? "Complete" : row === active ? "Current" : "Pending";
+    const cells = skills.map(({ skill }) => {
+      const rating = row.ratings.find(r => r.skill === skill);
+      if (!rating) return "—";
+      return (rating.assessed ? `${rating.assessed - rating.errors}/${rating.assessed}` : "Pending")
+        + (rating.review ? " · Review" : "");
+    });
+    for (const value of [row.id + ". " + row.title, ...cells, row.attempts, row.errors, row.hints,
+      status + (row.review ? " · Review" : "")]) tr.insertCell().textContent = value;
+  }
+  const summary = document.querySelector("#skill-summary");
+  summary.replaceChildren();
+  for (const skill of skills) {
+    const rows = exercises.flatMap(row => row.ratings.filter(r => r.skill === skill.skill));
+    const total = key => rows.reduce((sum, row) => sum + row[key], 0);
+    const line = document.createElement("span");
+    line.textContent = `${skill.skill} · ${total("demonstrated")}/${rows.length} demonstrated · Checks: ${total("assessed")} · Errors: ${total("errors")} · Hints: ${total("hints")}`
+      + (skill.review ? " · Review recommended" : "");
+    summary.append(line);
+    if (skill.review) {
+      offerPractice(skill);
+      if (done === 6) {
+        const reminder = document.createElement("span");
+        reminder.textContent = skill.lesson;
+        summary.append(reminder);
+      }
+    }
+  }
+}
+
+function offerPractice(skill) {
+  const id = "practice-" + skill.skill;
+  let panel = document.getElementById(id);
+  if (!panel) {
+    panel = document.createElement("details");
+    panel.id = id;
+    panel.innerHTML = `<summary></summary><p></p><form>
+      <label></label><textarea rows="3" required spellcheck="false"></textarea>
+      <button>Check practice query</button></form>
+      <p role="status"></p><div></div>`;
+    document.querySelector("#practice").append(panel);
+    panel.querySelector("p").textContent = skill.lesson;
+    panel.querySelector("label").htmlFor = id + "-sql";
+    panel.querySelector("label").textContent = skill.practice;
+    const input = panel.querySelector("textarea");
+    input.id = id + "-sql";
+    const button = panel.querySelector("button");
+    const message = panel.querySelector("[role=status]");
+    const output = panel.querySelector("div");
+    panel.querySelector("form").addEventListener("submit", async event => {
+      event.preventDefault();
+      button.disabled = true;
+      output.replaceChildren();
+      try {
+        const result = await postTutor("/api/query", { practice: skill.skill, sql: input.value });
+        if (result.ok) showResult(result.columns, result.rows, output);
+        showMessage(message, result.feedback?.message || result.message,
+          result.feedback?.correct ? "success" : "error");
+        renderTutor(result.state);
+      } catch (error) {
+        showMessage(message, error.message, "error");
+      } finally {
+        button.disabled = false;
+      }
+    });
+  }
+  panel.querySelector("summary").textContent = `Review ${skill.skill} · Optional practice · Attempts: ${skill.attempts}`
+    + (skill.solved ? " · Solved" : "");
+}
+
 async function loadState() {
   const response = await fetch("/api/state");
   const result = await response.json();
@@ -392,49 +548,30 @@ form.addEventListener("submit", async (event) => {
   }
 
   runButton.disabled = true;
-  showMessage(feedback, "Running query...", "");
+  const ratings = document.querySelector("#ratings");
+  ratings.textContent = "";
+  showMessage(feedback, "Running query...");
   resultContainer.replaceChildren();
-
   try {
-    const response = await fetch("/api/query", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ sql }),
-    });
-
-    const result = await response.json();
-
-    if (!result.ok) {
-      showMessage(feedback, result.message, "error");
-
-      await loadState();
-      return;
-    }
-
-    showResult(result.columns, result.rows);
-
-    showMessage(
-      feedback,
-      result.feedback.message,
-      result.feedback.correct ? "success" : "error",
-    );
+    const result = await postTutor("/api/query", { sql, exerciseId: activeExercise });
+    const id = activeExercise;
     renderState(result.state);
-
-    if (result.feedback.correct) {
-      sqlInput.value = "";
+    if (result.scores) {
+      const labels = Object.entries(result.scores).map(([skill, passed]) =>
+        skill + " · " + (passed === null ? "Not assessed" : passed ? "Correct" : "Try again"));
+      ratings.textContent = "Exercise " + id + " — " + labels.join("  |  ");
     }
-  } catch {
-    showMessage(
-      feedback,
-      "Could not connect to the server. Check that it is running.",
-      "error",
-    );
+    if (result.ok) {
+      showResult(result.columns, result.rows);
+      showMessage(feedback, result.feedback.message, result.feedback.correct ? "success" : "error");
+      if (result.feedback.correct) sqlInput.value = "";
+    } else {
+      showMessage(feedback, result.message, "error");
+    }
+  } catch (error) {
+    showMessage(feedback, error.message, "error");
   } finally {
-    try {
-      await loadState();
-    } catch {
-      runButton.disabled = false;
-    }
+    runButton.disabled = sqlInput.disabled;
   }
 });
 
@@ -468,6 +605,10 @@ hireForm.addEventListener("submit", async (event) => {
 
     renderState(result.state);
     showMessage(feedback, result.message, "success");
+    hireFeedback.textContent = "";
+    if (result.state.currentExercise === 3 && result.state.hiredEmployees.length === 1) {
+      taskTitle.scrollIntoView({ block: "start" });
+    }
   } catch {
     showMessage(
       hireFeedback,

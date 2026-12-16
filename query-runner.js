@@ -28,7 +28,7 @@ function runQuery(sql, employees, exId = 1, orders = [], tables = {}, flow = nul
 
       finish({
         ok: false,
-        message: "Query error: The query took too long",
+        errorType: "timeout", message: "Query error: The query took too long",
       });
     }, QUERY_TIMEOUT_MS);
 
