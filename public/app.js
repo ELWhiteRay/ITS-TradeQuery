@@ -15,6 +15,166 @@ const hireForm = document.querySelector("#hire-form");
 const employeeSelect = document.querySelector("#employee-select");
 const hireButton = document.querySelector("#hire-button");
 const hireFeedback = document.querySelector("#hire-feedback");
+const ordersSection = document.querySelector("#orders-section");
+const ordersList = document.querySelector("#orders-list");
+const flowSection = document.querySelector("#flow-section");
+const flowActions = document.querySelector("#flow-actions");
+const flowFeedback = document.querySelector("#flow-feedback");
+
+async function orderAction(action, data = {}) {
+  const response = await fetch("/api/order-action", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ action, ...data }),
+  });
+  const result = await response.json();
+  if (!result.ok) throw Error(result.message);
+  renderState(result.state);
+  showMessage(flowFeedback, "Action completed.", "success");
+}
+function actionButton(label, action, data) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.textContent = label;
+  button.addEventListener("click", async () => {
+    button.disabled = true;
+    try {
+      await orderAction(action, data());
+    } catch (error) {
+      showMessage(flowFeedback, error.message, "error");
+      button.disabled = false;
+    }
+  });
+  return button;
+}
+function numberInput(value, min = 0) {
+  const input = document.createElement("input");
+  input.type = "number";
+  input.min = min;
+  input.max = 1000;
+  input.value = value;
+  input.setAttribute("aria-label", "Quantity");
+  return input;
+}
+function line(text) {
+  const p = document.createElement("p");
+  p.textContent = text;
+  flowActions.appendChild(p);
+  return p;
+}
+function renderFlow(state) {
+  const f = state.orderFlow;
+  flowActions.replaceChildren();
+  flowSection.hidden = !f;
+  if (!f) return;
+  line(`Order ${f.order_id} — selected product: ${f.product_id ?? "none"}`);
+  for (const item of f.items) {
+    const p = line(
+      `${item.name}: required ${item.quantity}, in stock ${item.stock}, selected ${item.selected}`,
+    );
+    if (!f.product_id)
+      p.appendChild(
+        actionButton("Choose for exercise", "selectProduct", () => ({
+          productId: item.product_id,
+        })),
+      );
+  }
+  if (
+    f.product_id &&
+    state.currentExercise !== 4 &&
+    f.assembly_status === "none"
+  ) {
+    for (const offer of f.offers) {
+      const p = line(
+        `${offer.supplier_name || offer.name}: ${offer.product_name}, ${offer.unit_price} gold each, ${offer.delivery_hours} h, delivery ${offer.tariff} per started 10 weight`,
+      );
+      const quantity = numberInput(1, 1);
+      p.appendChild(quantity);
+      p.appendChild(
+        actionButton("Buy", "buy", () => ({
+          supplierId: offer.supplier_id,
+          productId: offer.product_id,
+          quantity: Number(quantity.value),
+        })),
+      );
+    }
+    for (const delivery of f.deliveries) {
+      const p = line(
+        `${delivery.supplier_name}: ${delivery.quantity} × ${delivery.product_name}, arrives at game hour ${delivery.arrival_hour}`,
+      );
+      p.appendChild(
+        actionButton("Advance to delivery", "advance", () => ({
+          target: Math.max(f.now + 1, delivery.arrival_hour),
+        })),
+      );
+    }
+    const fields = f.stock.map((item) => {
+      const p = line(
+        `Select ${item.name} for assembly (stock: ${item.quantity}):`,
+      );
+      const input = numberInput(0);
+      p.appendChild(input);
+      return { item, input };
+    });
+    const worker = document.createElement("select");
+    worker.setAttribute("aria-label", "Assembly worker");
+    for (const employee of state.hiredEmployees) {
+      const opt = document.createElement("option");
+      opt.value = employee.id;
+      opt.textContent = employee.name;
+      worker.appendChild(opt);
+    }
+    flowActions.appendChild(worker);
+    flowActions.appendChild(
+      actionButton("Start assembly", "assemble", () => ({
+        workerId: Number(worker.value),
+        quantities: fields.map(({ item, input }) => ({
+          productId: item.product_id,
+          quantity: Number(input.value),
+        })),
+      })),
+    );
+  }
+  if (f.assembly_status === "in_progress") {
+    line(`Assembly completes at game hour ${f.assembly_due}.`);
+    flowActions.appendChild(
+      actionButton("Advance to assembly completion", "advance", () => ({
+        target: f.assembly_due,
+      })),
+    );
+  }
+  if (
+    f.assembly_status === "completed" &&
+    !f.review &&
+    state.currentExercise !== 5
+  ) {
+    for (const item of f.assembly) {
+      const p = line(
+        `${item.product_name}: required ${item.required_quantity}, selected ${item.selected_quantity}, damaged ${item.damaged_quantity}`,
+      );
+      p.appendChild(
+        actionButton("Remove one", "correct", () => ({
+          productId: item.product_id,
+          change: -1,
+        })),
+      );
+      p.appendChild(
+        actionButton("Add one", "correct", () => ({
+          productId: item.product_id,
+          change: 1,
+        })),
+      );
+    }
+    flowActions.appendChild(actionButton("Ship order", "ship", () => ({})));
+  }
+  if (f.review) line("The order has been shipped.");
+  if (!f.review)
+    flowActions.appendChild(
+      actionButton("Advance one day", "advance", () => ({
+        target: f.now + 24,
+      })),
+    );
+}
 
 function showMessage(element, massage, type = "") {
   element.textContent = massage;
@@ -68,6 +228,36 @@ function showResult(columns, rows) {
 
 function renderState(state) {
   const { company, currentExercise } = state;
+  renderFlow(state);
+
+  ordersSection.hidden =
+    state.availableOrders.length === 0 || state.acceptedOrder !== null;
+  ordersList.replaceChildren();
+  for (const order of state.availableOrders) {
+    const item = document.createElement("p");
+    item.textContent = `Order ${order.id}: ${order.customer} — ${order.items} — ${order.payment} gold — ${order.deadline_days} days`;
+    ordersList.appendChild(item);
+    const button = document.createElement("button");
+    button.textContent = "Accept order";
+    button.addEventListener("click", async () => {
+      button.disabled = true;
+      try {
+        const response = await fetch("/api/accept-order", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ orderId: order.id }),
+        });
+        const result = await response.json();
+        if (!result.ok) throw new Error(result.message);
+        renderState(result.state);
+        showMessage(feedback, result.message, "success");
+      } catch (error) {
+        showMessage(feedback, error.message, "error");
+        button.disabled = false;
+      }
+    });
+    ordersList.appendChild(button);
+  }
 
   companyState.textContent =
     `${company.name} — ${company.gold} gold — ` +
@@ -91,30 +281,68 @@ function renderState(state) {
     }
   }
 
-  if (currentExercise === 1) {
-    taskTitle.textContent = "Exercise 1: Meet the candidates";
+  switch (currentExercise) {
+    case 1:
+      taskTitle.textContent = "Exercise 1: Meet the candidates";
 
-    taskDescription.textContent =
-      "Show the name and type of every employee. " +
-      "Return the columns in this order: name, type.";
-  } else if (currentExercise === 2) {
-    taskTitle.textContent = "Exercise 2: Find available candidates";
+      taskDescription.textContent =
+        "Show the name and type of every employee. " +
+        "Return the columns in this order: name, type.";
+      break;
 
-    taskDescription.textContent =
-      "Use WHERE to show the ID, name, and type of employees " +
-      "whose available value is 1. Return the columns in that order.";
-  } else if (state.canHire) {
-    taskTitle.textContent = "Choose an employee";
+    case 2:
+      taskTitle.textContent = "Exercise 2: Find available candidates";
 
-    taskDescription.textContent =
-      "You can hire up to two employees. Choose a candidate below.";
-  } else {
-    taskTitle.textContent = "Your first employee is ready";
+      taskDescription.textContent =
+        "Use WHERE to show the ID, name, and type of employees " +
+        "whose available value is 1. Return the columns in that order.";
+      break;
 
-    taskDescription.textContent =
-      "The next story exercise will be added in the next step.";
+    case 3:
+      taskTitle.textContent = "Exercise 3: Find available orders";
+      taskDescription.textContent =
+        "Use WHERE to show the ID and payment of orders with status 'available'.";
+      break;
+
+    case 4:
+      taskTitle.textContent = "Exercise 4: Find supplier offers";
+      taskDescription.textContent = `Show supplier_id and unit_price for product :product_id (value ${state.orderFlow.product_id}).`;
+      break;
+
+    case 5:
+      taskTitle.textContent = "Exercise 5: Inspect the assembly";
+      taskDescription.textContent = `For :order_id (value ${state.orderFlow.order_id}), show product_name, required_quantity, selected_quantity and damaged_quantity for mismatched or damaged items.`;
+      break;
+
+    case 6:
+      taskTitle.textContent = "Exercise 6: Read the review";
+      taskDescription.textContent = `Show stars and text from reviews for :order_id (value ${state.orderFlow.order_id}).`;
+      break;
+      
+    default:
+      if (state.orderFlow?.review) {
+        taskTitle.textContent = "First order complete";
+        taskDescription.textContent = "The review exercise is complete.";
+      } else if (state.acceptedOrder) {
+        taskTitle.textContent = `Order ${state.acceptedOrder.id} accepted`;
+        taskDescription.textContent =
+          "Use the order actions below to continue.";
+      } else if (state.availableOrders.length > 0) {
+        taskTitle.textContent = "Choose an order";
+        taskDescription.textContent =
+          "Review the order details and accept an offer below.";
+      } else if (state.canHire) {
+        taskTitle.textContent = "Choose an employee";
+
+        taskDescription.textContent =
+          "You can hire up to two employees. Choose a candidate below.";
+      } else {
+        taskTitle.textContent = "Your first employee is ready";
+
+        taskDescription.textContent =
+          "The next story exercise will be added in the next step.";
+      }
   }
-
   sqlInput.disabled = currentExercise === null;
   runButton.disabled = currentExercise === null;
 

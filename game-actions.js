@@ -16,7 +16,7 @@ function getGameState(db) {
       `
     SELECT exercise_id, completed
     FROM exercise_progress
-    WHERE exercise_id IN (1, 2)
+    WHERE exercise_id IN (1, 2, 3, 4, 5, 6)
     ORDER BY exercise_id
   `,
     )
@@ -55,20 +55,41 @@ function getGameState(db) {
     progress.filter((row) => row.completed === 1).map((row) => row.exercise_id),
   );
 
+  const orderFlow = require("./order-flow").state(db);
   let currentEx = null;
 
   if (!completed.has(1)) {
     currentEx = 1;
   } else if (!completed.has(2)) {
     currentEx = 2;
+  } else if (hiredEmp.length > 0 && !completed.has(3)) {
+    currentEx = 3;
+  } else if (orderFlow && orderFlow.product_id && !completed.has(4)) {
+    currentEx = 4;
+  } else if (orderFlow && orderFlow.assembly_status === "completed" && !completed.has(5)) {
+    currentEx = 5;
+  } else if (orderFlow && orderFlow.review && !completed.has(6)) {
+    currentEx = 6;
   }
 
   return {
     company,
+    orderFlow,
     currentExercise: currentEx,
     canHire: completed.has(2) && hiredEmp.length < 2,
     candidates,
     hiredEmployees: hiredEmp,
+    availableOrders: completed.has(3) ? db.prepare(`
+      SELECT o.id, c.name AS customer, o.payment, o.deadline_days,
+        group_concat(p.name || ' × ' || i.quantity, ', ') AS items
+      FROM order_catalog o
+      JOIN customer_catalog c ON c.id = o.customer_id
+      JOIN order_item_records i ON i.order_id = o.id
+      JOIN product_catalog p ON p.id = i.product_id
+      WHERE o.status = 'available'
+      GROUP BY o.id ORDER BY o.id
+    `).all() : [],
+    acceptedOrder: db.prepare("SELECT id FROM order_catalog WHERE status = 'accepted' ORDER BY id LIMIT 1").get() || null,
   };
 }
 
@@ -97,7 +118,7 @@ function hireEmp(db, employeeId) {
   try {
     const state = getGameState(db);
 
-    if (state.currentExercise !== null)
+    if (state.currentExercise === 1 || state.currentExercise === 2)
       throw new Error("Complete current SQL exercise first.");
 
     // This first playable path allows one init hire
@@ -157,8 +178,42 @@ function hireEmp(db, employeeId) {
   }
 }
 
+function acceptOrder(db, orderId) {
+  if (!Number.isSafeInteger(orderId) || orderId < 1) throw new Error("Choose a valid order.");
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const state = getGameState(db);
+    if (state.currentExercise !== null || !state.availableOrders.some(order => order.id === orderId)) {
+      throw new Error("This order is not available.");
+    }
+    if (!state.hiredEmployees.length) throw new Error("Hire an employee first.");
+    if (db.prepare("SELECT COUNT(*) AS n FROM order_catalog WHERE status = 'accepted'").get().n >= 2) {
+      throw new Error("The company already has two active orders.");
+    }
+    if (state.acceptedOrder && db.prepare("SELECT COUNT(*) AS n FROM review_records").get().n === 0) {
+      throw new Error("Another order becomes available after the first review.");
+    }
+    if (db.prepare("SELECT COUNT(*) AS n FROM review_records").get().n >= 3) {
+      throw new Error("No new orders are available after the third review.");
+    }
+    // Keep a checkpoint before changing the game world.
+    const tables = ["company", "employee_records", "stock", "supplier_catalog", "order_catalog", "assembly_units", "review_records", "exercise_progress"];
+    const snapshot = Object.fromEntries(tables.map(table => [table, db.prepare(`SELECT * FROM ${table}`).all()]));
+    db.prepare("INSERT INTO order_checkpoints (order_id, snapshot) VALUES (?, ?)").run(orderId, JSON.stringify(snapshot));
+    const time = `day ${state.company.current_day} ${String(state.company.current_hour).padStart(2, "0")}:00`;
+    db.prepare("UPDATE order_catalog SET status = 'accepted', accepted_at = ? WHERE id = ?").run(time, orderId);
+    require("./order-flow").beginFlow(db, orderId);
+    db.exec("COMMIT");
+    return { message: `Order ${orderId} accepted.`, state: getGameState(db) };
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
+}
+
 module.exports = {
   getGameState,
   completeExercise: completeEx,
   hireEmployee: hireEmp,
+  acceptOrder,
 };

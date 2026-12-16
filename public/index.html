@@ -40,6 +40,10 @@
           Example:
           <code>SELECT name FROM employees;</code>
         </p>
+        <p><strong>orders</strong>: <code>id, customer_id, status, payment, accepted_at</code></p>
+        <p><strong>supplier_offers</strong>: <code>supplier_id, product_id, unit_price</code></p>
+        <p><strong>assembly_check</strong>: <code>order_id, product_id, product_name, required_quantity, selected_quantity, damaged_quantity</code></p>
+        <p><strong>reviews</strong>: <code>order_id, stars, text</code></p>
       </section>
 
       <section aria-labelledby="editor-title">
@@ -69,6 +73,17 @@
         <div id="result-container">
           <p>Run a query to see the result.</p>
         </div>
+      </section>
+
+      <section id="orders-section" hidden aria-labelledby="orders-title">
+        <h2 id="orders-title">Available orders</h2>
+        <div id="orders-list"></div>
+      </section>
+
+      <section id="flow-section" hidden aria-labelledby="flow-title">
+        <h2 id="flow-title">Order actions</h2>
+        <div id="flow-actions"></div>
+        <p id="flow-feedback" role="status" aria-live="polite"></p>
       </section>
 
       <section aria-labelledby="company-title">

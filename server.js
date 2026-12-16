@@ -3,10 +3,12 @@ const path = require("node:path");
 const fs = require("node:fs");
 const { DatabaseSync } = require("node:sqlite");
 const { runQuery } = require("./query-runner");
+const orderFlow = require("./order-flow");
 const {
   getGameState,
   completeExercise,
   hireEmployee,
+  acceptOrder,
 } = require("./game-actions");
 
 const HOST = "127.0.0.1";
@@ -34,6 +36,9 @@ let db;
 try {
   db = new DatabaseSync(savePath);
   db.exec("PRAGMA foreign_keys = ON"); // to save data on server side
+  db.exec("CREATE TABLE IF NOT EXISTS order_checkpoints (id INTEGER PRIMARY KEY, order_id INTEGER NOT NULL REFERENCES order_catalog(id), snapshot TEXT NOT NULL)");
+
+  orderFlow.initialize(db);
 
   // Check game DB compatablity
   db.prepare("SELECT id, name, type FROM employees LIMIT 1").all();
@@ -227,7 +232,14 @@ const server = http.createServer(async (request, response) => {
     activeQueries++;
     //saves the result only for actual ex
     try {
-      const result = await runQuery(payload.sql, employees, exerciseId);
+      const orders = db.prepare("SELECT id, customer_id, status, payment, accepted_at FROM orders").all();
+      const flowState = orderFlow.state(db);
+      const tables = {
+        supplier_offers: db.prepare("SELECT * FROM supplier_offers").all(),
+        assembly_check: db.prepare("SELECT * FROM assembly_check").all(),
+        reviews: db.prepare("SELECT * FROM reviews").all(),
+      };
+      const result = await runQuery(payload.sql, employees, exerciseId, orders, tables, flowState);
 
       if (result.ok && result.feedback.correct) {
         const completed = completeExercise(db, exerciseId);
@@ -252,7 +264,33 @@ const server = http.createServer(async (request, response) => {
     return;
   }
 
-  if (request.method === "POST" && route === "/api/hire") {
+  if (request.method === "POST" && route === "/api/order-action") {
+    if (request.headers.origin && request.headers.origin !== `http://${HOST}:${PORT}`) {
+      sendJson(response, 403, { ok: false, message: "Request origin is not allowed." }); return;
+    }
+    if (!request.headers["content-type"]?.startsWith("application/json")) {
+      sendJson(response, 415, { ok: false, message: "Expected a JSON request." }); return;
+    }
+    try {
+      const body = JSON.parse(await readBody(request));
+      const actions = {
+        selectProduct: () => orderFlow.chooseProduct(db, body.productId),
+        buy: () => orderFlow.buy(db, body.supplierId, body.productId, body.quantity),
+        advance: () => orderFlow.advance(db, body.target),
+        assemble: () => orderFlow.assemble(db, body.workerId, body.quantities),
+        correct: () => orderFlow.correct(db, body.productId, body.change),
+        ship: () => orderFlow.ship(db),
+      };
+      if (!Object.hasOwn(actions, body.action)) throw Error("Unknown action.");
+      actions[body.action]();
+      sendJson(response, 200, { ok: true, state: getGameState(db) });
+    } catch (error) {
+      if (!response.destroyed) sendJson(response, 400, { ok: false, message: error.message });
+    }
+    return;
+  }
+
+  if (request.method === "POST" && (route === "/api/hire" || route === "/api/accept-order")) {
     const origin = request.headers.origin;
 
     if (origin && origin !== `http://${HOST}:${PORT}`) {
@@ -288,7 +326,7 @@ const server = http.createServer(async (request, response) => {
     }
 
     try {
-      const result = hireEmployee(db, payload.employeeId);
+      const result = route === "/api/hire" ? hireEmployee(db, payload.employeeId) : acceptOrder(db, payload.orderId);
 
       sendJson(response, 200, {
         ok: true,

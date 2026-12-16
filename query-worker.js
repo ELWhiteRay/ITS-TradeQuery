@@ -118,7 +118,7 @@ function inspectSql(sql) {
   };
 }
 
-function createSnap(employees) {
+function createSnap(employees, orders, tables) {
   const db = new DatabaseSync(":memory:");
 
   db.exec(`
@@ -129,7 +129,11 @@ function createSnap(employees) {
       available INTEGER,
       hire_cost INTEGER,
       daily_wage INTEGER
-    )
+    );
+    CREATE TABLE orders (id INTEGER, customer_id INTEGER, status TEXT, payment INTEGER, accepted_at TEXT);
+    CREATE TABLE supplier_offers (supplier_id INTEGER, product_id INTEGER, unit_price INTEGER);
+    CREATE TABLE assembly_check (order_id INTEGER, product_id INTEGER, product_name TEXT, required_quantity INTEGER, selected_quantity INTEGER, damaged_quantity INTEGER);
+    CREATE TABLE reviews (order_id INTEGER, stars INTEGER, text TEXT);
   `);
 
   const insert = db.prepare(`
@@ -150,6 +154,22 @@ function createSnap(employees) {
     );
   }
 
+  const insertOrder = db.prepare(
+    "INSERT INTO orders (id, customer_id, status, payment, accepted_at) VALUES (?, ?, ?, ?, ?)"
+  );
+  for (const order of orders) {
+    insertOrder.run(order.id, order.customer_id, order.status, order.payment, order.accepted_at);
+  }
+
+  const definitions = {
+    supplier_offers: ['supplier_id','product_id','unit_price'],
+    assembly_check: ['order_id','product_id','product_name','required_quantity','selected_quantity','damaged_quantity'],
+    reviews: ['order_id','stars','text'],
+  };
+  for (const [table, columns] of Object.entries(definitions)) {
+    const statement = db.prepare(`INSERT INTO ${table} VALUES (${columns.map(() => '?').join(',')})`);
+    for (const row of tables[table] || []) statement.run(...columns.map(column => row[column]));
+  }
   return db;
 }
 
@@ -160,7 +180,7 @@ function installReadOnlyAuthorizer(db) {
     if (action === constants.SQLITE_READ) {
       const allowed =
         (databaseName === "main" || (databaseName === null && arg2 === "")) &&
-        arg1 === "employees";
+        ["employees", "orders", "supplier_offers", "assembly_check", "reviews"].includes(arg1);
 
       return allowed ? constants.SQLITE_OK : constants.SQLITE_DENY;
     }
@@ -178,10 +198,11 @@ function installReadOnlyAuthorizer(db) {
   });
 }
 
-function executeQuery(db, sql) {
+function executeQuery(db, sql, parameters = {}) {
   const statement = db.prepare(sql);
 
   statement.setReturnArrays(true);
+  statement.setAllowUnknownNamedParameters(true);
 
   const columns = statement.columns().map((column) => column.name);
 
@@ -192,7 +213,7 @@ function executeQuery(db, sql) {
 
   const rows = [];
 
-  for (const row of statement.iterate()) {
+  for (const row of statement.iterate(parameters)) {
     if (rows.length >= M_ROWS)
       throw new Error(`The result exceeds ${M_ROWS} rows`);
 
@@ -232,14 +253,15 @@ function sameRows(actual, expected) {
 let db;
 
 try {
-  const { sql, employees, exId: exerciseId = 1 } = workerData;
+  const { sql, employees, exId: exerciseId = 1, orders = [], tables = {}, flow = null } = workerData;
 
   const inspection = inspectSql(sql);
 
-  db = createSnap(employees);
+  db = createSnap(employees, orders, tables);
   installReadOnlyAuthorizer(db);
 
-  const actual = executeQuery(db, sql);
+  const parameters = flow ? { order_id: flow.order_id, product_id: flow.product_id } : {};
+  const actual = executeQuery(db, sql, parameters);
 
   const exercises = {
     1: {
@@ -255,6 +277,13 @@ try {
       `,
       success: "Correct! You found the available employees!",
     },
+    3: {
+      reference: "SELECT id, payment FROM orders WHERE status = 'available'",
+      success: "Correct! You found the available orders.",
+    },
+    4: { reference: "SELECT supplier_id, unit_price FROM supplier_offers WHERE product_id = :product_id", success: "Correct! You found the supplier offers." },
+    5: { reference: "SELECT product_name, required_quantity, selected_quantity, damaged_quantity FROM assembly_check WHERE order_id = :order_id AND (required_quantity <> selected_quantity OR damaged_quantity > 0)", success: "Correct! You inspected the assembly." },
+    6: { reference: "SELECT stars, text FROM reviews WHERE order_id = :order_id", success: "Correct! You found the review." },
   };
 
   const exercise = exercises[exerciseId];
@@ -263,7 +292,7 @@ try {
     throw new Error("This exercise is not available yet.");
   }
 
-  const expected = executeQuery(db, exercise.reference);
+  const expected = executeQuery(db, exercise.reference, parameters);
 
   let feedback;
 
@@ -272,7 +301,7 @@ try {
       correct: false,
       message: "Use SELECT in your query",
     };
-  } else if (exerciseId === 2 && !inspection.hasWhere) {
+  } else if ([2, 3, 4, 5, 6].includes(exerciseId) && !inspection.hasWhere) {
     feedback = {
       correct: false,
       message: "Use WHERE to filter the employees",

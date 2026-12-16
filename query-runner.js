@@ -3,12 +3,12 @@ const { Worker } = require("node:worker_threads");
 
 const QUERY_TIMEOUT_MS = 2000;
 
-function runQuery(sql, employees, exId = 1) {
+function runQuery(sql, employees, exId = 1, orders = [], tables = {}, flow = null) {
   return new Promise((resolve) => {
     let finished = false;
 
     const worker = new Worker(path.join(__dirname, "query-worker.js"), {
-      workerData: { sql, employees, exId },
+      workerData: { sql, employees, exId, orders, tables, flow },
       resourceLimits: {
         maxOldGenerationSizeMb: 32,
         stackSizeMb: 2,
