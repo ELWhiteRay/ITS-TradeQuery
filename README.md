@@ -9,6 +9,7 @@
 3. Open [TradeQuery](http://127.0.0.1:3000).
 
 ## Overview
+The entire commit `b0228b1` was written by Codex. The instruction plan was also created with the help of AI to make it easier for players to understand what to do at each stage.
 
 TradeQuery is a planned local web-based intelligent tutoring system for SQL beginners, developed in HTML, JavaScript and CSS. Players hire warehouse workers, buy goods, assemble customer orders and learn to query the company's data. The setting is medieval fantasy with dark humour.
 
