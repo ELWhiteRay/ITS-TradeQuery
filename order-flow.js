@@ -2,6 +2,9 @@ const { getGameState } = require('./game-actions');
 
 function initialize(db) {
   db.exec(`
+    CREATE TABLE IF NOT EXISTS shifts (
+      employee_id INTEGER PRIMARY KEY REFERENCES employee_records(id), start_hour INTEGER NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS order_checkpoints (
       id INTEGER PRIMARY KEY,
       order_id INTEGER NOT NULL REFERENCES order_catalog(id),
@@ -30,6 +33,44 @@ function transaction(db, fn) {
   try { const result = fn(); db.exec('COMMIT'); return result; }
   catch (error) { db.exec('ROLLBACK'); throw error; }
 }
+// Only game state is rewound. Tutor events, ratings and dismissal attempts stay intact.
+const savedTables = ["company", "employee_records", "shifts", "stock", "supplier_catalog",
+  "order_catalog", "assembly_units", "review_records", "exercise_progress", "deliveries"];
+
+function checkpoint(db, orderId) {
+  const snapshot = Object.fromEntries(savedTables.map(table =>
+    [table, db.prepare("SELECT * FROM " + table).all()]));
+  db.prepare("INSERT INTO order_checkpoints (order_id, snapshot) VALUES (?, ?)").run(orderId, JSON.stringify(snapshot));
+}
+
+function restart(db, orderId) {
+  return transaction(db, () => {
+    const current = flow(db);
+    if (!current || current.order_id !== orderId ||
+        !db.prepare("SELECT 1 FROM order_catalog WHERE id=? AND status='accepted'").get(orderId))
+      throw Error("Only an active order can be restarted.");
+    const saved = db.prepare("SELECT * FROM order_checkpoints WHERE order_id=? ORDER BY id DESC LIMIT 1").get(orderId);
+    if (!saved) throw Error("No checkpoint exists for this order.");
+    const snapshot = JSON.parse(saved.snapshot);
+    db.exec("PRAGMA defer_foreign_keys=ON; DELETE FROM first_order_flow");
+    for (const table of savedTables) {
+      // Older checkpoints predate shifts and deliveries.
+      if (!snapshot[table] && table === "shifts") {
+        db.exec("DELETE FROM shifts WHERE employee_id NOT IN (SELECT id FROM employee_records WHERE status='hired')");
+        continue;
+      }
+      const rows = snapshot[table] ?? (table === "deliveries" ? [] : null);
+      if (!Array.isArray(rows)) throw Error("Incomplete checkpoint. Your game has not changed.");
+      db.exec("DELETE FROM " + table);
+      if (!rows.length) continue;
+      const keys = db.prepare("SELECT * FROM " + table).columns().map(c => c.name);
+      const insert = db.prepare("INSERT INTO " + table + " VALUES (" + keys.map(() => "?").join() + ")");
+      for (const row of rows) insert.run(...keys.map(k => row[k]));
+    }
+    db.prepare("DELETE FROM order_checkpoints WHERE id=?").run(saved.id);
+  });
+}
+
 function flow(db) { return db.prepare('SELECT * FROM first_order_flow WHERE id = 1').get(); }
 function beginFlow(db, orderId) {
   db.prepare('INSERT OR IGNORE INTO first_order_flow(id, order_id) VALUES (1, ?)').run(orderId);
@@ -65,7 +106,9 @@ function chooseProduct(db, productId) {
 function buy(db, supplierId, productId, quantity) {
   return transaction(db, () => {
     const f = flow(db), s = getGameState(db);
-    if (!f || !db.prepare('SELECT completed FROM exercise_progress WHERE exercise_id=4').get().completed || f.assembly_status !== 'none') throw Error('Complete the supplier exercise first.');
+    if (!f || !db.prepare('SELECT completed FROM exercise_progress WHERE exercise_id=4').get().completed || f.assembly_status === 'in_progress' || f.review ||
+        (f.assembly_status === 'completed' && s.currentExercise === 5))
+      throw Error('Finish the current exercise or assembly before buying goods.');
     if (![supplierId, productId, quantity].every(Number.isSafeInteger) || quantity <= 0 || quantity > 1000) throw Error('Enter a valid quantity.');
     if (!s.hiredEmployees.length) throw Error('An available employee is required.');
     if (!db.prepare("SELECT 1 FROM employee_records WHERE status='hired' AND available=1").get()) throw Error('An available employee is required.');
@@ -74,23 +117,25 @@ function buy(db, supplierId, productId, quantity) {
       WHERE o.supplier_id=? AND o.product_id=?`).get(supplierId, productId);
     if (!offer || !db.prepare('SELECT 1 FROM order_item_records WHERE order_id=? AND product_id=?').get(f.order_id, productId)) throw Error('This offer is not available for the order.');
     const cost = offer.unit_price * quantity + Math.ceil(offer.weight * quantity / 10) * offer.tariff;
-    if (s.company.gold - cost < -20) throw Error('This purchase exceeds the credit limit.');
+    if (s.company.gold - cost < s.creditLimit) throw Error('This purchase exceeds the credit limit. Reduce the quantity, choose a cheaper supplier or restart the order.');
     db.prepare('UPDATE company SET gold=gold-?').run(cost);
     db.prepare('INSERT INTO deliveries(supplier_id,product_id,quantity,arrival_hour) VALUES(?,?,?,?)').run(supplierId, productId, quantity, now(db) + offer.delivery_hours);
     return cost;
   });
 }
 function advance(db, target) {
-  // shortcut: daily risks, shifts, and checkpoint restoration are not modeled; upgrade before evaluating the full scenario.
+
   return transaction(db, () => {
     if (!Number.isSafeInteger(target) || target <= now(db) || target > now(db) + 24 * 30) throw Error('Choose a valid future time.');
+    const { hiredEmployees: staff, creditLimit } = getGameState(db);
+    if (!staff.length) throw Error("Hire a worker before advancing time.");
     for (let hour = now(db) + 1; hour <= target; hour++) {
       if (hour % 24 === 0) {
         const wage = db.prepare("SELECT COALESCE(SUM(daily_wage),0) AS n FROM employee_records WHERE status='hired'").get().n;
-        if (db.prepare('SELECT gold FROM company').get().gold - wage < -20) throw Error('Wages would exceed the credit limit.');
+        if (db.prepare('SELECT gold FROM company').get().gold - wage < creditLimit) throw Error('Wages would exceed the credit limit. Time has not changed. Reduce payroll or restart the order.');
         db.prepare('UPDATE company SET gold=gold-?').run(wage);
       }
-      if (db.prepare("SELECT 1 FROM employee_records WHERE status='hired' AND available=1").get()) {
+      if (staff.some(w => (hour - w.start_hour + 24) % 24 < w.shift_hours)) {
         const arrived = db.prepare('SELECT * FROM deliveries WHERE received=0 AND arrival_hour<=?').all(hour);
         for (const delivery of arrived) {
           db.prepare('UPDATE stock SET quantity=quantity+? WHERE product_id=?').run(delivery.quantity, delivery.product_id);
@@ -104,7 +149,7 @@ function advance(db, target) {
   });
 }
 function assemble(db, workerId, quantities) {
-  // shortcut: one worker and uninterrupted speed only; upgrade for shifts and joint assembly.
+
   return transaction(db, () => {
     const f = flow(db);
     if (!f || f.assembly_status !== 'none' || !db.prepare('SELECT completed FROM exercise_progress WHERE exercise_id=4').get().completed) throw Error('Assembly is not available.');
@@ -120,10 +165,21 @@ function assemble(db, workerId, quantities) {
       db.prepare('UPDATE stock SET quantity=quantity-? WHERE product_id=?').run(item.quantity,item.productId);
       for (let n=0; n<item.quantity; n++) db.prepare('INSERT INTO assembly_units(order_id,product_id,damaged) VALUES(?,?,0)').run(f.order_id,item.productId);
     }
+    if (!quantities.some(item => item.quantity > 0))
+      throw Error("Select at least one unit to pack. Increase a quantity above zero.");
     const mismatches = db.prepare('SELECT COUNT(*) AS n FROM assembly_check WHERE order_id=? AND (required_quantity<>selected_quantity OR damaged_quantity>0)').get(f.order_id).n;
-    if (!mismatches) db.prepare('INSERT INTO assembly_units(order_id,product_id,damaged) VALUES(?,3,0)').run(f.order_id);
+    if (!mismatches) {
+      // Leave one unit on the shelf for the inspection exercise.
+      const unit = db.prepare('DELETE FROM assembly_units WHERE id=(SELECT MIN(id) FROM assembly_units WHERE order_id=?) RETURNING product_id').get(f.order_id);
+      db.prepare('UPDATE stock SET quantity=quantity+1 WHERE product_id=?').run(unit.product_id);
+    }
     const speed = weight >= 20 ? worker.heavy_speed : worker.light_speed;
-    const duration = Math.ceil(weight / speed);
+    const shift = getGameState(db).hiredEmployees.find(w => w.id === workerId);
+    if (shift.sleeping) throw Error("This worker is asleep. Advance to the next shift.");
+    const hours = Math.ceil(weight / speed);
+    const elapsed = 24 - shift.nextShift;
+    const breaks = Math.floor(Math.max(0, elapsed + hours - 1) / shift.shift_hours);
+    const duration = hours + breaks * (24 - shift.shift_hours);
     db.prepare('UPDATE first_order_flow SET assembly_status=?, assembly_due=?, worker_id=? WHERE id=1').run(duration ? 'in_progress' : 'completed', now(db)+duration,workerId);
   });
 }
@@ -138,7 +194,7 @@ function correct(db, productId, change) {
       if (!unit.damaged) db.prepare('UPDATE stock SET quantity=quantity+1 WHERE product_id=?').run(productId);
     } else {
       const result=db.prepare('UPDATE stock SET quantity=quantity-1 WHERE product_id=? AND quantity>0').run(productId);
-      if (!result.changes) throw Error('This product is not in stock.');
+      if (!result.changes) throw Error('No units left. Buy the missing product and advance to delivery before adding it.');
       db.prepare('INSERT INTO assembly_units(order_id,product_id,damaged) VALUES(?,?,0)').run(f.order_id,productId);
     }
   });
@@ -147,6 +203,7 @@ function ship(db) {
   return transaction(db, () => {
     const f=flow(db);
     if (!f || f.assembly_status!=='completed' || !db.prepare('SELECT completed FROM exercise_progress WHERE exercise_id=5').get().completed) throw Error('Complete the inspection first.');
+    if (!getGameState(db).hiredEmployees.some(w => !w.sleeping)) throw Error("Hire a worker or wait for the next shift.");
     if (db.prepare('SELECT 1 FROM assembly_check WHERE order_id=? AND (required_quantity<>selected_quantity OR damaged_quantity>0)').get(f.order_id)) throw Error('Correct every mismatch before shipping the first order.');
     const order=db.prepare("SELECT * FROM order_catalog WHERE id=? AND status='accepted'").get(f.order_id);
     if (!order) throw Error('The order has already been shipped.');
@@ -162,4 +219,4 @@ function ship(db) {
     db.prepare('INSERT INTO review_records(order_id,stars,text) VALUES(?,?,?)').run(f.order_id,stars,text);
   });
 }
-module.exports={initialize,beginFlow,state,chooseProduct,buy,advance,assemble,correct,ship};
+module.exports={initialize,checkpoint,restart,beginFlow,state,chooseProduct,buy,advance,assemble,correct,ship};

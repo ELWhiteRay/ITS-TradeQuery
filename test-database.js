@@ -15,7 +15,7 @@ try {
     .get();
 
   assert.equal(company.name, "Test Company");
-  assert.equal(company.gold, 150);
+  assert.equal(company.gold, 100);
   assert.equal(company.current_day, 1);
   assert.equal(company.current_hour, 8);
 

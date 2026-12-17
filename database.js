@@ -424,7 +424,7 @@ function seedDatabase(db, companyName) {
   db.prepare(
     `
     INSERT INTO company (id, name, gold, current_day, current_hour)
-    VALUES (1, ?, 150, 1, 8)
+    VALUES (1, ?, 100, 1, 8)
   `,
   ).run(companyName);
 

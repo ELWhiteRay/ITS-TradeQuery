@@ -1,3 +1,135 @@
+const view = document.querySelector("#view");
+const panel = document.querySelector("#panel");
+function showPanel(open) {
+  if (!open) sidePanel(null);
+  panel.hidden = !open;
+  view.textContent = open ? "View yard" : "Back to tasks";
+  view.setAttribute("aria-expanded", String(open));
+}
+view.onclick = () => showPanel(panel.hidden);
+const clerk = document.querySelector("#clerk");
+clerk.addEventListener("animationend", event => {
+  if (event.animationName === "walk") clerk.classList.remove("returning");
+});
+const library = document.querySelector("#library");
+const choices = document.querySelector("#choices");
+const tables = document.querySelector("#tables");
+const actions = document.querySelector("#actions");
+
+function sidePanel(target, open = true) {
+  if (!target) {
+    sidePanel(library, false);
+    sidePanel(choices, false);
+    return;
+  }
+  target.hidden = !open;
+  (target === library ? tables : actions).setAttribute("aria-expanded", String(open));
+  if (open) target.scrollTop = 0;
+}
+tables.onclick = () => {
+  document.querySelector("#schema").open = true;
+  sidePanel(library, library.hidden);
+};
+actions.onclick = () => sidePanel(choices, choices.hidden);
+document.querySelectorAll(".close").forEach(button => {
+  button.onclick = () => sidePanel(button.closest("aside"), false);
+});
+document.addEventListener("keydown", event => {
+  if (event.key === "Escape") sidePanel(null);
+});
+document.querySelector("#next-link").onclick = () => sidePanel(choices);
+document.querySelector("#board").onclick = () => {
+  showPanel(true);
+  sidePanel(choices);
+};
+
+const dismissForm = document.querySelector("#dismiss-form");
+const dismissHint = document.querySelector("#dismiss-hint");
+const lookupResult = document.querySelector("#lookup-result");
+const dismissMessage = document.querySelector("#dismiss-feedback");
+let targetEmployee;
+
+function startDismissal(employee) {
+  targetEmployee = employee.id;
+  document.querySelector("#dismiss").hidden = false;
+  document.querySelector("#dismiss-task").textContent =
+    `Dismiss only ${employee.name} from employees. You can run SELECT here to find the ID. A correct DELETE with WHERE removes this worker immediately.`;
+  dismissForm.hidden = false;
+  dismissForm.reset();
+  dismissHint.hidden = false;
+  lookupResult.replaceChildren();
+  dismissMessage.textContent = "";
+  document.querySelector("#dismiss-tips").replaceChildren();
+  sidePanel(library);
+  checkDismissal({});
+}
+
+async function checkDismissal(data) {
+  const employeeId = targetEmployee;
+  if (data.sql && /^\s*SELECT\b/i.test(data.sql)) lookupResult.replaceChildren();
+  const submit = dismissForm.querySelector("button");
+  submit.disabled = dismissHint.disabled = true;
+  try {
+    const result = await postTutor("/api/dismiss", {employeeId, ...data});
+    if (employeeId !== targetEmployee) return;
+    if (result.rows) {
+      showResult(result.columns, result.rows, lookupResult);
+      showMessage(dismissMessage, result.message, "success");
+      dismissForm.querySelector("textarea").select();
+      return;
+    }
+    document.querySelector("#dismiss-tips").replaceChildren(...result.hints.map(text => {
+      const li = document.createElement("li");
+      li.textContent = text;
+      return li;
+    }));
+    dismissHint.hidden = result.hints.length === 3;
+    if (result.message) showMessage(dismissMessage, result.message, result.correct ? "success" : "error");
+    if (result.correct) {
+      dismissForm.hidden = true;
+      lookupResult.replaceChildren();
+      renderState(result.state);
+      sidePanel(library);
+      showMessage(feedback, result.message, "success");
+    }
+  } catch (error) {
+    showMessage(dismissMessage, error.message, "error");
+  } finally {
+    if (employeeId === targetEmployee) submit.disabled = dismissHint.disabled = false;
+  }
+}
+dismissHint.onclick = () => checkDismissal({hint:true});
+dismissForm.onsubmit = event => {
+  event.preventDefault();
+  checkDismissal({sql:dismissForm.querySelector("textarea").value});
+};
+
+function renderWorkers(state) {
+  const staff = document.querySelector("#staff");
+  const team = state.hiredEmployees;
+  const duty = team.find(w => !w.sleeping);
+  transport.querySelector(".porter").className = "porter " + (duty?.type || "");
+  for (const sprite of [...staff.children]) {
+    if (!team.some(w => w.id === Number(sprite.dataset.id))) sprite.remove();
+  }
+  team.forEach((worker, index) => {
+    const slot = staff.querySelector(`[data-id="${team[0].id}"]`)?.classList.contains("slot1") ? 1 - index : index;
+    let sprite = staff.querySelector(`[data-id="${worker.id}"]`);
+    if (!sprite) {
+      sprite = document.createElement("div");
+      sprite.dataset.id = worker.id;
+      sprite.append(document.createElement("span"));
+      staff.append(sprite);
+    }
+    const assembling = state.orderFlow?.worker_id === worker.id && state.orderFlow.assembly_status === "in_progress";
+    sprite.className = `worker ${worker.type} slot${slot}`;
+    sprite.classList.toggle("sleep", worker.sleeping);
+    sprite.classList.toggle("duty", worker === duty);
+    sprite.classList.toggle("packing", assembling && !worker.sleeping);
+    sprite.title = worker.name + (worker.sleeping ? " · Sleeping" : " · On duty");
+  });
+}
+
 const form = document.querySelector("#query-form");
 const sqlInput = document.querySelector("#sql-input");
 const runButton = document.querySelector("#run-button");
@@ -21,7 +153,66 @@ const flowSection = document.querySelector("#flow-section");
 const flowActions = document.querySelector("#flow-actions");
 const flowFeedback = document.querySelector("#flow-feedback");
 
+let pendingDeliveries = [];
+const transport = document.querySelector("#transport");
+
+async function showTransfer(shipping, message) {
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const scroll = window.scrollY;
+  const position = panel.scrollTop;
+  showPanel(false);
+  window.scrollTo(0, 0);
+  transport.querySelector("output").textContent = message;
+  transport.hidden = false;
+  view.textContent = "Skip";
+  tables.disabled = actions.disabled = true;
+  // The horse always travels south. Each crate has a slot on the cart and on the floor.
+  const timings = { duration: 8400, fill: "both" };
+  const point = (offset, x, y) => ({ offset, left: x + "%", top: y + "%" });
+  const arrival = [point(0, 51, -50), point(.09, 47, 21), point(.16, 45, 59)];
+  const departure = [point(.84, 45, 59), point(1, 39, 130)];
+  const trip = transport.querySelector(".wagon").animate([...arrival, ...departure], timings);
+  const steps = [];
+  const animations = [trip];
+  transport.querySelectorAll(".crate").forEach((box, i) => {
+    const start = .16 + i * .17;
+    const dx = i % 2 ? -1.47 : 1.47;
+    const dy = i < 2 ? -1.55 : 1.55;
+    const slot = frame => ({ ...frame, transform: `translate(${dx}cqw, ${dy}cqw)` });
+    const floor = point(0, 72 + dx, 59 + dy * 2);
+    const pickup = start + (shipping ? .01 : .075);
+    const drop = start + (shipping ? .095 : .16);
+    const frames = shipping
+      ? [floor, {...floor, offset:pickup}, point(pickup+.015, 66, 58),
+         point(drop-.015, 49, 58), slot(point(drop,45,59)), ...departure.map(slot)]
+      : [...arrival.map(slot), slot(point(pickup,45,59)), point(pickup+.015, 51, 58),
+         point(drop-.015, 70, 58), {...floor, offset:drop}, {...floor, offset:1}];
+    animations.push(box.animate(frames.map(frame => ({transform:"none", ...frame})), timings));
+    steps.push({offset:start, left:"68%", scale:"-1 1"},
+      {offset:start+.074, left:"50%", scale:"-1 1"},
+      {offset:start+.081, left:"50%", scale:"1 1"},
+      {offset:start+.165, left:"68%", scale:"1 1"});
+  });
+  const porter = transport.querySelector(".porter");
+  animations.push(porter.animate([{offset:0,left:"68%",opacity:0},
+    {offset:.14,opacity:0}, ...steps.map(step => ({...step, opacity:1})),
+    {offset:.86,opacity:0}, {offset:1,left:"68%",opacity:0}], timings));
+  view.onclick = () => trip.finish();
+  try {
+    await trip.finished;
+  } finally {
+    animations.forEach(animation => animation.cancel());
+    transport.hidden = true;
+    tables.disabled = actions.disabled = false;
+    showPanel(true);
+    view.onclick = () => showPanel(panel.hidden);
+    panel.scrollTop = position;
+    window.scrollTo(0, scroll);
+  }
+}
+
 async function orderAction(action, data = {}) {
+  const before = pendingDeliveries;
   const response = await fetch("/api/order-action", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -30,7 +221,37 @@ async function orderAction(action, data = {}) {
   const result = await response.json();
   if (!result.ok) throw Error(result.message);
   renderState(result.state);
-  showMessage(flowFeedback, "Action completed.", "success");
+  if (action === "restart") {
+    sqlInput.value = "";
+    resultContainer.replaceChildren();
+    document.querySelector("#ratings").textContent = "";
+    document.querySelector("#dismiss").hidden = true;
+    targetEmployee = null;
+    showMessage(feedback, "Company restored. Choose an order again. Your learning history was kept.", "success");
+    return;
+  }
+  const flow = result.state.orderFlow;
+  const shipping = action === "ship";
+  // A time advance can receive several deliveries in one transaction.
+  const received = action === "advance"
+    ? before.filter(d => !flow.deliveries.some(next => next.id === d.id)) : [];
+  if (shipping || received.length) {
+    const goods = (shipping ? flow.items : received)
+      .map(item => `${item.quantity} × ${item.product_name || item.name}`).join(", ");
+    const label = shipping ? "Loading order" : "Unloading delivery";
+    await showTransfer(shipping, `${label} · ${goods}`);
+    showMessage(flowFeedback, (shipping ? "Shipped " : "Received ") + goods, "success");
+    if (!result.state.currentExercise) sidePanel(choices);
+  } else {
+    const messages = {
+      buy: "Purchase paid. Advance to delivery. A worker must be awake to receive it.",
+      advance: "Time advanced. Wages are paid at midnight.",
+      correct: "Packing list updated. Match every quantity and remove damaged units.",
+      assemble: "Packing started. Advance to completion to unlock inspection.",
+      selectProduct: "Product selected. Compare supplier offers in Exercise 4."
+    };
+    showMessage(result.state.currentExercise ? feedback : flowFeedback, messages[action], "success");
+  }
 }
 function actionButton(label, action, data) {
   const button = document.createElement("button");
@@ -62,12 +283,47 @@ function line(text) {
   flowActions.appendChild(p);
   return p;
 }
+function gameTime(hour) {
+  return `Day ${Math.floor(hour / 24) + 1}, ${String(hour % 24).padStart(2, "0")}:00`;
+}
+
 function renderFlow(state) {
   const f = state.orderFlow;
+  pendingDeliveries = f?.deliveries || [];
   flowActions.replaceChildren();
+  flowFeedback.textContent = "";
   flowSection.hidden = !f;
   if (!f) return;
-  line(`Order ${f.order_id} — selected product: ${f.product_id ?? "none"}`);
+  const heading = line("");
+  const wage = state.hiredEmployees.reduce((sum, worker) => sum + worker.daily_wage, 0);
+  const money = state.company.gold;
+  const limit = state.creditLimit;
+  const wagesUntil = hour => wage * (Math.floor(hour / 24) - Math.floor(f.now / 24));
+  if (!f.review) {
+    const restart = document.createElement("button");
+    restart.textContent = "Restart current order";
+    restart.className = "restart";
+    restart.onclick = async () => {
+      if (!confirm("Return to order selection? Purchases, staffing changes and time since acceptance will be undone. Repeat the order exercises. Your attempts, hints and skill history will be kept.")) return;
+      restart.disabled = true;
+      try { await orderAction("restart", { orderId:f.order_id }); }
+      catch (error) { showMessage(flowFeedback, error.message, "error"); restart.disabled = false; }
+    };
+    heading.append(restart);
+    line(`Payroll: ${wage} gold at midnight · Credit limit: ${limit} gold`);
+    if (money - wage < limit)
+      line("Payroll warning: you cannot cover the next payday. Ship before midnight, reduce payroll or restart.").className = "error";
+    else if (f.assembly_status === "in_progress" && money - wagesUntil(f.assembly_due) < limit)
+      line("Payroll warning: wages will exceed the credit limit before packing ends. Reduce payroll or restart.").className = "error";
+    if (!state.hiredEmployees.length) line("Hire a replacement below to receive deliveries or ship.").className = "error";
+  }
+  if (!f.product_id) line("Choose one product to compare suppliers in Exercise 4.");
+  else if (!state.currentExercise && f.assembly_status === "none") line("Buy the missing goods, advance to delivery, then select stock for assembly.");
+  const asleep = state.hiredEmployees.filter(w => w.sleeping);
+  if (asleep.length && !f.review) {
+    const wait = Math.min(...asleep.map(w => w.nextShift));
+    flowActions.append(actionButton(`Next shift (+${wait} h)`, "advance", () => ({target:f.now + wait})));
+  }
   for (const item of f.items) {
     const p = line(
       `${item.name}: required ${item.quantity}, in stock ${item.stock}, selected ${item.selected}`,
@@ -79,75 +335,118 @@ function renderFlow(state) {
         })),
       );
   }
-  if (
-    f.product_id &&
-    state.currentExercise !== 4 &&
-    f.assembly_status === "none"
-  ) {
-    for (const offer of f.offers) {
-      const p = line(
-        `${offer.supplier_name || offer.name}: ${offer.product_name}, ${offer.unit_price} gold each, ${offer.delivery_hours} h, delivery ${offer.tariff} per started 10 weight`,
-      );
-      const quantity = numberInput(1, 1);
-      p.appendChild(quantity);
-      p.appendChild(
-        actionButton("Buy", "buy", () => ({
-          supplierId: offer.supplier_id,
-          productId: offer.product_id,
-          quantity: Number(quantity.value),
-        })),
-      );
+  const repairing = f.assembly_status === "completed" && !f.review && state.currentExercise !== 5;
+  if (f.product_id && state.currentExercise !== 4 && (f.assembly_status === "none" || repairing)) {
+    if (repairing) line("Compare packed units with the order. Remove damaged or excess units. Buy any shortages, wait for delivery and use Add one.");
+
+    if (asleep.length) line("Off shift: " + asleep.map(w => w.name).join(", "));
+    const offers = [...f.offers].sort((a,b) => a.product_id - b.product_id || a.unit_price - b.unit_price);
+    for (const item of f.items) {
+      const incoming = f.deliveries.filter(d => d.product_id === item.product_id).reduce((n,d) => n + d.quantity, 0);
+      const damaged = f.assembly.find(row => row.product_id === item.product_id)?.damaged_quantity || 0;
+      const shortage = item.quantity - item.selected + damaged - item.stock;
+      if (repairing && shortage <= 0) continue;
+      const needed = Math.max(0, shortage - incoming);
+      const group = document.createElement("details");
+      group.open = needed > 0;
+      const title = document.createElement("summary");
+      title.textContent = `${item.name} · ${needed} to buy · ${incoming} in transit`;
+      group.append(title);
+      for (const offer of offers.filter(o => o.product_id === item.product_id)) {
+        const card = document.createElement("div");
+        card.className = "offer";
+        const supplier = document.createElement("strong");
+        supplier.textContent = `Supplier #${offer.supplier_id} · ${offer.name}`;
+        const details = document.createElement("div");
+        details.textContent = `Unit price: ${offer.unit_price} gold\nDelivery time: ${offer.delivery_hours} h`;
+        const label = document.createElement("label");
+        label.textContent = "Quantity ";
+        const quantity = numberInput(needed || 1, 1);
+        label.append(quantity);
+        const total = document.createElement("div");
+        const forecast = document.createElement("div");
+        let arrival = f.now + offer.delivery_hours;
+        if (state.hiredEmployees.length) {
+          while (!state.hiredEmployees.some(w => (arrival - w.start_hour + 24) % 24 < w.shift_hours)) arrival++;
+        }
+        const buy = actionButton("Buy", "buy", () => ({
+          supplierId: offer.supplier_id, productId: offer.product_id, quantity: quantity.valueAsNumber,
+        }));
+        quantity.oninput = () => {
+          const n = quantity.valueAsNumber;
+          const fee = Math.ceil(offer.weight * n / 10) * offer.tariff;
+          const invalid = !quantity.value || !quantity.validity.valid;
+          const balance = money - n * offer.unit_price - fee;
+          const payroll = wagesUntil(arrival);
+          const warning = balance < limit ? "Credit limit exceeded. Reduce quantity or choose another supplier." :
+            balance - payroll < limit ? "You cannot cover wages before receipt. Try a cheaper or faster supplier." :
+            balance - payroll - wage < limit ? "The following payday would exceed your credit limit." : "";
+          buy.disabled = invalid || balance < limit || !state.hiredEmployees.length;
+          forecast.className = warning ? "error" : "";
+          forecast.textContent = invalid || !state.hiredEmployees.length ? "" :
+            `Receipt: ${gameTime(arrival)}\nWages until receipt: ${payroll} · Balance then: ${balance - payroll} gold` + (warning ? "\n" + warning : "");
+          total.textContent = invalid ? "Enter a whole quantity." :
+            `Delivery fee: ${fee} gold\nTotal: ${n * offer.unit_price + fee} gold`;
+        };
+        quantity.oninput();
+        card.append(supplier, details, label, total, forecast, buy);
+        group.append(card);
+      }
+      flowActions.append(group);
     }
     for (const delivery of f.deliveries) {
       const p = line(
-        `${delivery.supplier_name}: ${delivery.quantity} × ${delivery.product_name}, arrives at game hour ${delivery.arrival_hour}`,
+        `${delivery.supplier_name}: ${delivery.quantity} × ${delivery.product_name}, ${delivery.arrival_hour <= f.now ? "waiting for the next shift" : "due " + gameTime(delivery.arrival_hour)}`,
       );
-      p.appendChild(
+      if (delivery.arrival_hour > f.now) p.appendChild(
         actionButton("Advance to delivery", "advance", () => ({
           target: Math.max(f.now + 1, delivery.arrival_hour),
         })),
       );
     }
-    const fields = f.stock.map((item) => {
-      const p = line(
-        `Select ${item.name} for assembly (stock: ${item.quantity}):`,
-      );
-      const input = numberInput(0);
-      p.appendChild(input);
-      return { item, input };
-    });
-    const worker = document.createElement("select");
-    worker.setAttribute("aria-label", "Assembly worker");
-    for (const employee of state.hiredEmployees) {
-      const opt = document.createElement("option");
-      opt.value = employee.id;
-      opt.textContent = employee.name;
-      worker.appendChild(opt);
-    }
-    flowActions.appendChild(worker);
-    flowActions.appendChild(
-      actionButton("Start assembly", "assemble", () => ({
-        workerId: Number(worker.value),
-        quantities: fields.map(({ item, input }) => ({
-          productId: item.product_id,
-          quantity: Number(input.value),
+    if (!repairing && f.stock.length && state.hiredEmployees.some(w => !w.sleeping)) {
+      line("Choose quantities and an on-duty worker. Packing locks purchases until you finish inspection.");
+      const fields = f.stock.map((item) => {
+        const p = line(
+          `Select ${item.name} for assembly (stock: ${item.quantity}):`,
+        );
+        const required = f.items.find(row => row.product_id === item.product_id)?.quantity || 0;
+        const input = numberInput(Math.min(required, item.quantity));
+        input.max = item.quantity;
+        p.appendChild(input);
+        return { item, input };
+      });
+      const worker = document.createElement("select");
+      worker.setAttribute("aria-label", "Assembly worker");
+      for (const employee of state.hiredEmployees) {
+        const opt = document.createElement("option");
+        opt.value = employee.id;
+        opt.disabled = employee.sleeping;
+        opt.textContent = `#${employee.id} · ${employee.name}` + (employee.sleeping ? " · Sleeping" : "");
+        worker.appendChild(opt);
+      }
+      worker.selectedIndex = state.hiredEmployees.findIndex(w => !w.sleeping);
+      flowActions.appendChild(worker);
+      flowActions.appendChild(
+        actionButton("Start assembly", "assemble", () => ({
+          workerId: Number(worker.value),
+          quantities: fields.map(({ item, input }) => ({
+            productId: item.product_id,
+            quantity: Number(input.value),
+          })),
         })),
-      })),
-    );
+      );
+    }
   }
   if (f.assembly_status === "in_progress") {
-    line(`Assembly completes at game hour ${f.assembly_due}.`);
+    line(`Assembly completes on ${gameTime(f.assembly_due)}. Wages until completion: ${wagesUntil(f.assembly_due)} gold.`);
     flowActions.appendChild(
       actionButton("Advance to assembly completion", "advance", () => ({
         target: f.assembly_due,
       })),
     );
   }
-  if (
-    f.assembly_status === "completed" &&
-    !f.review &&
-    state.currentExercise !== 5
-  ) {
+  if (repairing) {
     for (const item of f.assembly) {
       const p = line(
         `${item.product_name}: required ${item.required_quantity}, selected ${item.selected_quantity}, damaged ${item.damaged_quantity}`,
@@ -168,12 +467,14 @@ function renderFlow(state) {
     flowActions.appendChild(actionButton("Ship order", "ship", () => ({})));
   }
   if (f.review) line("The order has been shipped.");
-  if (!f.review)
+  if (!f.review) {
+    flowActions.appendChild(actionButton("Advance 8 hours", "advance", () => ({target:f.now + 8})));
     flowActions.appendChild(
       actionButton("Advance one day", "advance", () => ({
         target: f.now + 24,
       })),
     );
+  }
 }
 
 function showMessage(element, massage, type = "") {
@@ -231,18 +532,16 @@ function renderNextStep(state) {
   const link = document.querySelector("#next-link");
   const firstHire = state.canHire && !state.hiredEmployees.length;
   document.querySelector("#hire-instructions").textContent = firstHire
-    ? "Hire one candidate to unlock Exercise 3. A second hire is optional."
-    : "You can hire a second worker or continue with your current team.";
+    ? (state.availableOrders.length ? "Hire a replacement to continue." : "Hire one candidate to unlock Exercise 3. A second hire is optional.")
+    : "Hiring another worker is optional.";
   panel.hidden = false;
   if (state.currentExercise) {
-    link.href = "#task-title";
-    link.textContent = "View " + taskTitle.textContent;
+    panel.hidden = true;
   } else if (firstHire) {
     link.href = "#hire-section";
-    link.textContent = "Next step: hire a worker to unlock Exercise 3";
+    link.textContent = "Next step: hire a worker to continue";
   } else if (state.orderFlow?.review) {
-    link.href = "#progress";
-    link.textContent = "View your learning progress";
+    panel.hidden = true;
   } else if (state.orderFlow) {
     link.href = "#flow-section";
     link.textContent = "Next step: continue with order actions";
@@ -258,14 +557,33 @@ function renderState(state) {
   const { company, currentExercise } = state;
   renderTutor(state);
   renderFlow(state);
+  renderWorkers(state);
 
   ordersSection.hidden =
     state.availableOrders.length === 0 || !!state.orderFlow;
+  const board = document.querySelector("#board");
+  if (board.hidden !== ordersSection.hidden) {
+    board.hidden = ordersSection.hidden;
+    clerk.classList.toggle("at-board", !board.hidden);
+    clerk.classList.toggle("returning", board.hidden);
+    clerk.getAnimations().forEach(animation => { animation.currentTime = 0; });
+  }
   ordersList.replaceChildren();
+  let customer;
   for (const order of state.availableOrders) {
-    const item = document.createElement("p");
-    item.textContent = `Order ${order.id}: ${order.customer} — ${order.items} — ${order.payment} gold — ${order.deadline_days} days`;
-    ordersList.appendChild(item);
+    const row = ordersList.insertRow();
+    if (customer?.textContent === order.customer) {
+      customer.rowSpan++;
+    } else {
+      customer = document.createElement("th");
+      customer.scope = "row";
+      customer.textContent = order.customer;
+      row.append(customer);
+    }
+    row.insertCell().textContent = order.payment + " gold";
+    row.insertCell().textContent = order.cost + " gold";
+    row.insertCell().textContent = order.deadline_days + (order.deadline_days === 1 ? " day" : " days");
+    row.insertCell().textContent = order.items;
     const button = document.createElement("button");
     button.textContent = "Accept order";
     button.addEventListener("click", async () => {
@@ -285,9 +603,12 @@ function renderState(state) {
         button.disabled = false;
       }
     });
-    ordersList.appendChild(button);
+    row.insertCell().append(button);
   }
 
+  document.querySelector("#clock").textContent =
+    `Day ${company.current_day}   ${String(company.current_hour).padStart(2, "0")}:00`;
+  document.querySelector("#gold").textContent = company.gold + " gold";
   companyState.textContent =
     `${company.name} — ${company.gold} gold — ` +
     `Day ${company.current_day}, ${String(company.current_hour).padStart(2, "0")}:00`;
@@ -303,16 +624,21 @@ function renderState(state) {
       const item = document.createElement("li");
 
       item.textContent =
-        `${employee.name} — ${employee.type} — ` +
+        `ID ${employee.id} · ${employee.name} — ${employee.type} — ` +
         `${employee.daily_wage} gold per day`;
 
+      item.append(employee.sleeping ? " · Sleeping " : " · On duty ");
+      const remove = document.createElement("button");
+      remove.textContent = "Delete";
+      remove.onclick = () => startDismissal(employee);
+      item.append(remove);
       hiredEmployees.appendChild(item);
     }
   }
 
   switch (currentExercise) {
     case 1:
-      taskTitle.textContent = "Exercise 1: Meet the candidates";
+      taskTitle.textContent = "Meet the candidates";
 
       taskDescription.textContent =
         "Show the name and type of every employee. " +
@@ -320,7 +646,7 @@ function renderState(state) {
       break;
 
     case 2:
-      taskTitle.textContent = "Exercise 2: Find available candidates";
+      taskTitle.textContent = "Find available candidates";
 
       taskDescription.textContent =
         "Use WHERE to show the ID, name, and type of employees " +
@@ -328,24 +654,24 @@ function renderState(state) {
       break;
 
     case 3:
-      taskTitle.textContent = "Exercise 3: Find available orders";
+      taskTitle.textContent = "Find available orders";
       taskDescription.textContent =
         "Use WHERE to show the ID and payment of orders with status 'available'.";
       break;
 
     case 4:
-      taskTitle.textContent = "Exercise 4: Find supplier offers";
+      taskTitle.textContent = "Find supplier offers";
       taskDescription.textContent = `Show supplier_id and unit_price for product :product_id (value ${state.orderFlow.product_id}).`;
       break;
 
     case 5:
-      taskTitle.textContent = "Exercise 5: Inspect the assembly";
-      taskDescription.textContent = `Use WHERE, AND and OR. For :order_id (value ${state.orderFlow.order_id}), show product_name, required_quantity, selected_quantity and damaged_quantity for mismatched or damaged items.`;
+      taskTitle.textContent = "Inspect the assembly";
+      taskDescription.textContent = `Your worker has finished packing. An item may have been left on the shelf or damaged. Check the shipment before it leaves. Use WHERE, AND and OR. Use :order_id for this order and show product_name, required_quantity, selected_quantity and damaged_quantity for mismatched or damaged items.`;
       break;
 
     case 6:
-      taskTitle.textContent = "Exercise 6: Read the review";
-      taskDescription.textContent = `Show stars and text from reviews for :order_id (value ${state.orderFlow.order_id}).`;
+      taskTitle.textContent = "Read the review";
+      taskDescription.textContent = `Show stars and text from reviews using :order_id for this order.`;
       break;
       
     default:
@@ -353,13 +679,13 @@ function renderState(state) {
         taskTitle.textContent = "First order complete";
         taskDescription.textContent = "The review exercise is complete.";
       } else if (state.acceptedOrder) {
-        taskTitle.textContent = `Order ${state.acceptedOrder.id} accepted`;
+        taskTitle.textContent = "Order accepted";
         taskDescription.textContent =
-          "Use the order actions below to continue.";
+          "Open Actions to manage this order.";
       } else if (state.availableOrders.length > 0) {
         taskTitle.textContent = "Choose an order";
         taskDescription.textContent =
-          "Review the order details and accept an offer below.";
+          "Choose an offer in Actions.";
       } else if (state.canHire) {
         taskTitle.textContent = "Choose an employee";
 
@@ -377,6 +703,15 @@ function renderState(state) {
 
   hireSection.hidden = !state.canHire;
   renderNextStep(state);
+  document.querySelector("#action-note").textContent =
+    hireSection.hidden && ordersSection.hidden && flowSection.hidden ? "Complete the current exercise to unlock actions." : "";
+  if (!currentExercise && !state.orderFlow?.review) {
+    sidePanel(choices);
+    if (!state.hiredEmployees.length) hireSection.scrollIntoView({block:"nearest"});
+  } else {
+    sidePanel(choices, false);
+  }
+
 
   employeeSelect.replaceChildren();
 
@@ -394,17 +729,27 @@ function renderState(state) {
       employee.type === "Goblin" ? `, age ${employee.age_days} days` : "";
 
     option.textContent =
-      `${employee.name} — ${employee.type}${age} — ` +
+      `ID ${employee.id} · ${employee.name} — ${employee.type}${age} — ` +
       `hire: ${employee.hire_cost} gold, ` +
       `wage: ${employee.daily_wage} gold/day`;
 
+    if (state.company.gold - employee.hire_cost < state.creditLimit) {
+      option.disabled = true;
+      option.textContent += " · Over credit limit";
+    }
     employeeSelect.appendChild(option);
   }
 }
 
+const guide = document.querySelector("#guide");
+guide.addEventListener("click", () => {
+  const lesson = document.querySelector("#lesson");
+  lesson.hidden = !lesson.hidden;
+  guide.setAttribute("aria-expanded", String(!lesson.hidden));
+});
+
 let activeExercise;
 const nextHint = document.querySelector("#next-hint");
-const progress = document.querySelector("#progress");
 
 async function postTutor(url, data) {
   const response = await fetch(url, {
@@ -436,10 +781,19 @@ function renderTutor({ tutor, currentExercise }) {
   const done = exercises.filter(row => row.completed).length;
   const active = exercises.find(row => row.id === currentExercise);
   const lesson = document.querySelector("#lesson");
-  lesson.hidden = !active;
+  document.querySelector("#stage").textContent = active
+    ? `Exercise ${currentExercise} / 6` : `${done} / 6 complete`;
+  document.querySelector("#steps").replaceChildren(...exercises.map(row => {
+    const box = document.createElement("i");
+    box.className = row.completed ? "done" : row === active ? "current" : "";
+    return box;
+  }));
+  form.hidden = !active;
+  lesson.hidden = true;
+  guide.setAttribute("aria-expanded", "false");
   lesson.textContent = active
-    ? active.ratings.map(r => skills.find(s => s.skill === r.skill).lesson).join(" ") +
-      " Attempts: " + active.attempts
+    ? active.ratings.map(r => skills.find(s => s.skill === r.skill).lesson.replace(" Example: ", "\nExample: ")).join("\n\n") +
+      "\n\nAttempts: " + active.attempts
     : "";
   nextHint.dataset.skill = tutor.focus || "";
   document.querySelector("#hint-title").textContent = tutor.focus + " hints";
@@ -452,39 +806,8 @@ function renderTutor({ tutor, currentExercise }) {
   nextHint.hidden = hints.length >= 3;
   nextHint.textContent = `Show hint ${hints.length + 1} of 3`;
 
-  document.querySelector("#progress-title").textContent = `Learning progress · ${done} of 6 complete`;
-  if (done === 6) progress.open = true;
-  const body = document.querySelector("#progress-rows");
-  body.replaceChildren();
-  for (const row of exercises) {
-    const tr = body.insertRow();
-    const status = row.completed ? "Complete" : row === active ? "Current" : "Pending";
-    const cells = skills.map(({ skill }) => {
-      const rating = row.ratings.find(r => r.skill === skill);
-      if (!rating) return "—";
-      return (rating.assessed ? `${rating.assessed - rating.errors}/${rating.assessed}` : "Pending")
-        + (rating.review ? " · Review" : "");
-    });
-    for (const value of [row.id + ". " + row.title, ...cells, row.attempts, row.errors, row.hints,
-      status + (row.review ? " · Review" : "")]) tr.insertCell().textContent = value;
-  }
-  const summary = document.querySelector("#skill-summary");
-  summary.replaceChildren();
   for (const skill of skills) {
-    const rows = exercises.flatMap(row => row.ratings.filter(r => r.skill === skill.skill));
-    const total = key => rows.reduce((sum, row) => sum + row[key], 0);
-    const line = document.createElement("span");
-    line.textContent = `${skill.skill} · ${total("demonstrated")}/${rows.length} demonstrated · Checks: ${total("assessed")} · Errors: ${total("errors")} · Hints: ${total("hints")}`
-      + (skill.review ? " · Review recommended" : "");
-    summary.append(line);
-    if (skill.review) {
-      offerPractice(skill);
-      if (done === 6) {
-        const reminder = document.createElement("span");
-        reminder.textContent = skill.lesson;
-        summary.append(reminder);
-      }
-    }
+    if (skill.review) offerPractice(skill);
   }
 }
 
@@ -499,6 +822,7 @@ function offerPractice(skill) {
       <button>Check practice query</button></form>
       <p role="status"></p><div></div>`;
     document.querySelector("#practice").append(panel);
+    tables.textContent = "Tables + practice";
     panel.querySelector("p").textContent = skill.lesson;
     panel.querySelector("label").htmlFor = id + "-sql";
     panel.querySelector("label").textContent = skill.practice;

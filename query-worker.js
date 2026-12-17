@@ -252,8 +252,9 @@ function sameRows(actual, expected) {
 
 const { sql, employees, exId: id, orders = [], tables = {}, flow } = workerData;
 const extra = Object.hasOwn(practice, id);
-const required = extra ? [id] : matrix[id];
-const [, table, columns, filter] = extra ? ["", "employees"] : tasks[id];
+const lookup = id === "lookup";
+const required = lookup ? [] : extra ? [id] : matrix[id];
+const [, table, columns, filter] = lookup || extra ? ["", "employees"] : tasks[id];
 const reference = extra ? practice[id][1] :
   `SELECT ${columns} FROM ${table}` + (filter ? " WHERE " + filter : "");
 const parameters = flow ? { order_id: flow.order_id, product_id: flow.product_id } : {};
@@ -340,6 +341,11 @@ try {
   const reads = new Set();
   installReadOnlyAuthorizer(db, reads);
   const actual = executeQuery(db, sql, parameters);
+  if (lookup) {
+    if (!reads.has("employees")) throw Error("Use FROM employees to look up worker IDs.");
+    parentPort.postMessage({ ok: true, columns: actual.columns, rows: actual.rows });
+    return;
+  }
   const sourceOK = words.includes("FROM") && reads.has(table);
   const expected = executeQuery(db, reference, parameters);
   const matches = sameRows(actual, expected);

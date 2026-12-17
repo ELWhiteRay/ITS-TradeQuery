@@ -17,6 +17,10 @@ function initialize(db) {
       skill TEXT NOT NULL, correct INTEGER CHECK(correct IN (0,1)),
       PRIMARY KEY(event_id, skill)
     );
+    CREATE TABLE IF NOT EXISTS dismissal_attempts (
+      id INTEGER PRIMARY KEY, employee_id INTEGER NOT NULL REFERENCES employee_records(id),
+      created_at TEXT DEFAULT CURRENT_TIMESTAMP, sql_text TEXT, outcome TEXT NOT NULL, hint_level INTEGER
+    );
     DROP INDEX IF EXISTS tutor_hint_once;
     CREATE UNIQUE INDEX IF NOT EXISTS tutor_hint_per_skill
       ON tutor_events(exercise_id, skill, hint_level) WHERE outcome='hint';
@@ -205,4 +209,56 @@ async function submit(db, payload) {
   }
 }
 
-module.exports = { initialize, report, hint, submit };
+// Interpret only a single equality against the selected employee. Never run learner SQL on a save.
+function dismissal(db, { employeeId, sql, hint }) {
+  const state = getGameState(db);
+  const employee = state.hiredEmployees.find(w => w.id === employeeId);
+  if (!employee) throw Error("This employee is no longer on the team.");
+  if (typeof sql === "string" && /^\s*SELECT\b/i.test(sql)) {
+    if (sql.length > 10000) throw Error("Enter a shorter lookup query.");
+    const employees = db.prepare("SELECT * FROM employees").all();
+    return runQuery(sql, employees, "lookup").then(({ ok, columns, rows, message }) => {
+      if (!ok) throw Error(message);
+      return { columns, rows, message: "Lookup complete. Nobody was removed. Now write your DELETE." };
+    });
+  }
+  const flow = state.orderFlow;
+  if (flow?.worker_id === employeeId && flow.assembly_status === "in_progress")
+    throw Error("Finish the current assembly before dismissing this worker.");
+  const tips = [
+    "DELETE removes rows. Use WHERE to limit the change to one employee.",
+    "Find the ID in Company & employees or run SELECT id, name FROM employees; then match that ID in WHERE.",
+    `DELETE FROM employees WHERE id = ${employeeId};`,
+  ];
+  const used = db.prepare("SELECT count(*) AS n FROM dismissal_attempts WHERE employee_id=? AND outcome='hint'").get(employeeId).n;
+  const hints = tips.slice(0, used);
+  const log = db.prepare("INSERT INTO dismissal_attempts(employee_id, sql_text, outcome, hint_level) VALUES(?,?,?,?)");
+  if (hint) {
+    if (used < tips.length) {
+      log.run(employeeId, null, "hint", used + 1);
+      hints.push(tips[used]);
+    }
+    return { hints };
+  }
+  if (sql === undefined) return { hints };
+  if (typeof sql !== "string" || !sql.trim() || sql.length > 10000) throw Error("Enter a DELETE query.");
+  const match = /^\s*DELETE\s+FROM\s+employees\s+WHERE\s+(?:id\s*=\s*(\d+)|name\s*=\s*'([^']+)')\s*;?\s*$/i.exec(sql);
+  const correct = !!match && (Number(match[1]) === employeeId || match[2] === employee.name);
+  if (correct && state.hiredEmployees.length === 1 &&
+      !state.candidates.some(c => state.company.gold - c.hire_cost >= state.creditLimit))
+    throw Error("Keep your last worker. No replacement is available within your credit limit.");
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    log.run(employeeId, sql, correct ? "correct" : "incorrect", null);
+    if (correct) db.prepare("UPDATE employee_records SET status='fired',available=0 WHERE id=? AND status='hired'").run(employeeId);
+    db.exec("COMMIT");
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
+  return { correct, hints, message: correct ? `${employee.name} has left the company.`
+    : match ? "Check the employee ID or name. Nobody was removed."
+    : "Use one DELETE FROM employees statement with WHERE id = … or WHERE name = '…'." };
+}
+
+module.exports = { initialize, report, hint, submit, dismissal };

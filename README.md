@@ -2,6 +2,14 @@
 
 **Learn SQL by running a fantasy trading company.**
 
+## Quick start (Node.js 26)
+
+1. Run `node create-game.js "My Company"` for a new game.
+2. Run `node server.js "saves/game-YOUR_SAVE"` with your own filename from `saves/` (You'll get it after running 1. ).
+3. Open [TradeQuery](http://127.0.0.1:3000).
+
+## Overview
+
 TradeQuery is a planned local web-based intelligent tutoring system for SQL beginners, developed in HTML, JavaScript and CSS. Players hire warehouse workers, buy goods, assemble customer orders and learn to query the company's data. The setting is medieval fantasy with dark humour.
 
 ![Concept art showing the company office and SQL exercise interface](course%20documentation/gamePic.png)

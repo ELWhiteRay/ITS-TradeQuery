@@ -47,6 +47,17 @@ try {
 }
 
 const staticFiles = {
+  "/wagon.png": { filename: "wagon.png", contentType: "image/png" },
+  ...Object.fromEntries(["bones", "bones-run", "human", "human-run", "orc"].map(name =>
+    [`/${name}.png`, { filename: name + ".png", contentType: "image/png" }])),
+  "/porter.png": { filename: "porter.png", contentType: "image/png" },
+  "/Idle.png": { filename: "Idle.png", contentType: "image/png" },
+  "/Walk.png": { filename: "Walk.png", contentType: "image/png" },
+  "/crate.png": { filename: "crate.png", contentType: "image/png" },
+  "/seated.png": { filename: "seated.png", contentType: "image/png" },
+  "/workspace.png": { filename: "workspace.png", contentType: "image/png" },
+  "/world.png": { filename: "world.png", contentType: "image/png" },
+  "/jersey.ttf": { filename: "jersey.ttf", contentType: "font/ttf" },
   "/": {
     filename: "index.html",
     contentType: "text/html; charset=utf-8",
@@ -129,6 +140,39 @@ const server = http.createServer(async (request, response) => {
     return;
   }
 
+  if (request.method === "GET" && route === "/progress.csv") {
+    const { currentExercise } = getGameState(db);
+    const { exercises, skills } = tutor.report(db, currentExercise);
+    const rows = [["Exercise", "Title", ...skills.map(s => s.skill), "DELETE", "Attempts", "Errors", "Hints", "Status", "Review"]];
+    for (const row of exercises) {
+      const checks = skills.map(({ skill }) => {
+        const rating = row.ratings.find(r => r.skill === skill);
+        if (!rating) return "Not required";
+        return rating.assessed ? `${rating.assessed - rating.errors} of ${rating.assessed}` : "Pending";
+      });
+      const status = row.completed ? "Complete" : row.id === currentExercise ? "Current" : "Pending";
+      rows.push([row.id, row.title, ...checks, "Not required", row.attempts, row.errors, row.hints, status,
+        row.ratings.filter(r => r.review).map(r => r.skill).join(", ")]);
+    }
+    const deletions = db.prepare(`SELECT e.name, count(d.sql_text) AS attempts,
+      sum(d.outcome='incorrect') AS errors, count(d.hint_level) AS hints, sum(d.outcome='correct') AS solved
+      FROM dismissal_attempts d JOIN employee_records e ON e.id=d.employee_id GROUP BY e.id`).all();
+    for (const d of deletions) {
+      rows.push(["Practice", "Dismiss " + d.name, ...skills.map(() => "Not required"),
+        `${d.solved} of ${d.attempts}`, d.attempts, d.errors, d.hints, d.solved ? "Complete" : "Pending",
+        d.errors >= 2 || d.hints >= 3 ? "DELETE" : ""]);
+    }
+    const csv = rows.map(row => row.map(value =>
+      '"' + String(value).replaceAll('"', '""') + '"').join(",")).join("\r\n");
+    response.writeHead(200, {
+      "Content-Type": "text/csv; charset=utf-8",
+      "Content-Disposition": 'attachment; filename="TradeQuery-progress.csv"',
+      "Cache-Control": "no-store",
+    });
+    response.end("\uFEFF" + csv);
+    return;
+  }
+
   if (request.method === "GET" && route === "/api/state") {
     try {
       sendJson(response, 200, {
@@ -147,7 +191,7 @@ const server = http.createServer(async (request, response) => {
 
   if (
     request.method === "POST" &&
-    ["/api/query", "/api/hint"].includes(route)
+    ["/api/query", "/api/hint", "/api/dismiss"].includes(route)
   ) {
     const origin = request.headers.origin;
 
@@ -200,6 +244,10 @@ const server = http.createServer(async (request, response) => {
     }
     activeQueries++;
     try {
+      if (route === "/api/dismiss") {
+        const result = await tutor.dismissal(db, payload);
+        return sendJson(response, 200, { ok:true, ...result, state:getGameState(db) });
+      }
       if (route === "/api/hint") {
         tutor.hint(db, payload.exerciseId, payload.level, payload.skill);
         return sendJson(response, 200, { ok: true, state: getGameState(db) });
@@ -241,6 +289,7 @@ const server = http.createServer(async (request, response) => {
     try {
       const body = JSON.parse(await readBody(request));
       const actions = {
+        restart: () => orderFlow.restart(db, body.orderId),
         selectProduct: () => orderFlow.chooseProduct(db, body.productId),
         buy: () =>
           orderFlow.buy(db, body.supplierId, body.productId, body.quantity),

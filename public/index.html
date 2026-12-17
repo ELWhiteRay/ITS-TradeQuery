@@ -10,34 +10,109 @@
     <script src="/app.js" defer></script>
   </head>
   <body>
-    <main class="container">
-      <header>
-        <h1>TradeQuery</h1>
-        <p>Learn SQL while running a fantasy trading company.</p>
-      </header>
-
+    <header>
+      <h1>TradeQuery <button id="view" aria-controls="panel" aria-expanded="true">View yard</button></h1>
+      <nav><button id="tables" aria-controls="library">Available tables</button>
+        <button id="actions" aria-controls="choices">Actions</button></nav>
+      <span id="clock"></span>
+      <div class="account"><span id="gold"></span> <a href="/progress.csv" download id="export" title="Download learning progress as CSV">Export</a></div>
+    </header>
+    <div id="world">
+      <div id="office"><div id="clerk"></div>
+      <a id="board" href="#orders-section" aria-label="View available orders" hidden></a></div>
+      <div id="staff"></div>
+      <div id="transport" hidden>
+        <div class="wagon"></div>
+        <div class="porter"></div>
+        <div class="crate"></div>
+        <div class="crate"></div>
+        <div class="crate"></div>
+        <div class="crate"></div>
+        <output></output>
+      </div>
+    </div>
+    <main id="panel" class="container">
       <section aria-labelledby="task-title">
+        <div class="stage"><span id="stage"></span><span id="steps"></span></div>
         <h2 id="task-title">Loading exercise...</h2>
 
         <p id="task-description"></p>
-        <p id="lesson"></p>
-        <details id="progress">
-          <summary id="progress-title">Learning progress</summary>
-          <div class="table-wrapper">
-            <table>
-              <caption>Q-matrix · SQL skills by exercise</caption>
-              <thead><tr><th>Exercise</th><th>SELECT</th><th>FROM</th><th>WHERE</th><th>AND</th><th>OR</th><th>Attempts</th><th>Errors</th><th>Hints</th><th>Status</th></tr></thead>
-              <tbody id="progress-rows"></tbody>
-            </table>
-          </div>
-          <p id="skill-summary"></p>
-          <p>Each skill shows successful checks out of assessed attempts. A dash means not required. Two errors or three hints for the same skill on one exercise trigger review. Older attempts have no separate ratings.</p>
-        </details>
+
       </section>
 
-      <section aria-labelledby="schema-title">
-        <h2 id="schema-title">Available tables</h2>
+      <section aria-labelledby="editor-title">
+        <h2 id="editor-title">SQL editor</h2>
 
+        <form id="query-form">
+          <label for="sql-input">Your SQL query</label>
+
+          <textarea
+            id="sql-input"
+            name="sql"
+            rows="4"
+            spellcheck="false"
+            placeholder="Write your SQL query here..."
+            required
+          ></textarea>
+
+          <button id="run-button" type="submit">▶ Run query</button>
+          <button type="button" id="guide" aria-expanded="false" aria-controls="lesson">? Hint</button>
+        </form>
+
+        <p id="lesson" hidden></p>
+        <p id="feedback" role="status" aria-live="polite"></p>
+        <p id="next-step" hidden><a id="next-link"></a></p>
+        <p id="ratings" aria-live="polite"></p>
+        <div id="help" hidden>
+          <strong id="hint-title">Hints</strong>
+          <ol id="hints" aria-live="polite"></ol>
+          <button id="next-hint" type="button">Next hint</button>
+        </div>
+
+      </section>
+
+
+
+      <section aria-labelledby="result-title">
+        <h2 id="result-title">Results</h2>
+
+        <div id="result-container">
+          <p>Run a query to see the result.</p>
+        </div>
+      </section>
+
+
+      <details id="company">
+        <summary>Company &amp; employees</summary>
+
+        <p id="company-state">Loading company state...</p>
+
+        <h3>Employees</h3>
+
+        <ul id="hired-employees"></ul>
+      </details>
+
+
+
+    </main>
+    <aside id="library" hidden aria-label="Learning resources">
+      <button class="close" aria-label="Close learning resources">×</button>
+      <h2>SQL resources</h2>
+      <section id="dismiss" hidden>
+        <h3>DELETE practice</h3>
+        <p id="dismiss-task"></p>
+        <form id="dismiss-form">
+          <textarea aria-label="SELECT or DELETE query" rows="4" required placeholder="Write a DELETE query…"></textarea>
+          <button>Run query</button>
+          <button type="button" id="dismiss-hint">Hint</button>
+        </form>
+        <div id="lookup-result"></div>
+        <ol id="dismiss-tips"></ol>
+        <p id="dismiss-feedback" role="status"></p>
+      </section>
+      <section id="practice"></section>
+        <details id="schema">
+          <summary id="schema-title">Available tables</summary>
         <p><strong>employees</strong></p>
 
         <ul>
@@ -57,35 +132,34 @@
         <p><strong>supplier_offers</strong>: <code>supplier_id, product_id, unit_price</code></p>
         <p><strong>assembly_check</strong>: <code>order_id, product_id, product_name, required_quantity, selected_quantity, damaged_quantity</code></p>
         <p><strong>reviews</strong>: <code>order_id, stars, text</code></p>
+        </details>
+    </aside>
+    <aside id="choices" hidden aria-label="Company actions">
+      <button class="close" aria-label="Close actions">×</button>
+      <h2>Actions</h2>
+      <p id="action-note"></p>
+      <section id="orders-section" hidden aria-labelledby="orders-title">
+        <h2 id="orders-title">Available orders</h2>
+        <p>Minimum cost includes missing goods and delivery. Wages are separate.</p>
+        <div class="table-wrapper">
+          <table aria-labelledby="orders-title">
+            <thead><tr>
+              <th scope="col">Customer</th>
+              <th scope="col">Payment</th>
+              <th scope="col">Min. cost</th>
+              <th scope="col">Time limit</th>
+              <th scope="col">Products</th>
+              <th scope="col">Action</th>
+            </tr></thead>
+            <tbody id="orders-list"></tbody>
+          </table>
+        </div>
       </section>
 
-      <section aria-labelledby="editor-title">
-        <h2 id="editor-title">SQL editor</h2>
-
-        <form id="query-form">
-          <label for="sql-input">Your SQL query</label>
-
-          <textarea
-            id="sql-input"
-            name="sql"
-            rows="6"
-            spellcheck="false"
-            placeholder="Write your SQL query here..."
-            required
-          ></textarea>
-
-          <button id="run-button" type="submit">Run query</button>
-        </form>
-
-        <p id="feedback" role="status" aria-live="polite"></p>
-        <p id="next-step" hidden><a id="next-link"></a></p>
-        <p id="ratings" aria-live="polite"></p>
-        <div id="help" hidden>
-          <strong id="hint-title">Hints</strong>
-          <ol id="hints" aria-live="polite"></ol>
-          <button id="next-hint" type="button">Next hint</button>
-        </div>
-
+      <section id="flow-section" hidden aria-labelledby="flow-title">
+        <h2 id="flow-title">Order actions</h2>
+        <div id="flow-actions"></div>
+        <p id="flow-feedback" role="status" aria-live="polite"></p>
       </section>
 
       <section id="hire-section" aria-labelledby="hire-title" hidden>
@@ -105,38 +179,6 @@
 
         <p id="hire-feedback" role="status" aria-live="polite"></p>
       </section>
-
-      <section aria-labelledby="result-title">
-        <h2 id="result-title">Result</h2>
-
-        <div id="result-container">
-          <p>Run a query to see the result.</p>
-        </div>
-      </section>
-
-      <section id="orders-section" hidden aria-labelledby="orders-title">
-        <h2 id="orders-title">Available orders</h2>
-        <div id="orders-list"></div>
-      </section>
-
-      <section id="flow-section" hidden aria-labelledby="flow-title">
-        <h2 id="flow-title">Order actions</h2>
-        <div id="flow-actions"></div>
-        <p id="flow-feedback" role="status" aria-live="polite"></p>
-      </section>
-
-      <section aria-labelledby="company-title">
-        <h2 id="company-title">Company</h2>
-
-        <p id="company-state">Loading company state...</p>
-
-        <h3>Employees</h3>
-
-        <ul id="hired-employees"></ul>
-      </section>
-
-
-      <div id="practice"></div>
-    </main>
+    </aside>
   </body>
 </html>
