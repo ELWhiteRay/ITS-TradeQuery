@@ -553,7 +553,105 @@ function renderNextStep(state) {
   }
 }
 
+const testPanel = document.querySelector("#assessment");
+const testSql = document.querySelector("#test-sql");
+const testOutput = document.querySelector("#test-output");
+const testMessage = document.querySelector("#test-message");
+let currentTest, testStarted, elapsed;
+function pauseTimer() {
+  if (testStarted != null) elapsed += performance.now() - testStarted;
+  testStarted = null;
+}
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) pauseTimer();
+  else if (currentTest) testStarted = performance.now();
+});
+
+function renderAssessment({assessment, company, orderFlow}) {
+  const active = assessment && !assessment.complete;
+  testPanel.hidden = !active;
+  view.disabled = tables.disabled = actions.disabled = !!active;
+  if (active) {
+    currentTest = assessment;
+    showPanel(false);
+    view.textContent = "Test in progress";
+    document.querySelector("#clock").textContent = `Day ${company.current_day}   ${String(company.current_hour).padStart(2,"0")}:00`;
+    document.querySelector("#gold").textContent = company.gold + " gold";
+    const pre = assessment.phase === "pre";
+    document.querySelector("#test-heading").textContent = pre ? "Pre-test" : "Post-test";
+    document.querySelector("#test-stage").textContent = `Question ${assessment.index + 1} / ${assessment.total}`;
+    document.querySelector("#test-schema").textContent = assessment.schema;
+    document.querySelector("#test-prompt").textContent = assessment.prompt;
+    testPanel.querySelector("[data-action=skip]").hidden = !pre || assessment.index !== 0;
+    testSql.value = testMessage.textContent = "";
+    testOutput.replaceChildren();
+    testPanel.scrollTop = 0;
+    elapsed = 0;
+    testStarted = document.hidden ? null : performance.now();
+    return true;
+  }
+  if (currentTest) {
+    currentTest = null;
+    pauseTimer();
+    showPanel(true);
+    panel.scrollTop = 0;
+    feedback.textContent = "";
+    document.querySelector("#ratings").textContent = "";
+  }
+  if (assessment?.complete) {
+    const summary = document.querySelector("#test-summary");
+    const review = orderFlow?.review;
+    if (review) showResult(["stars", "text"], [[review.stars, review.text]]);
+    summary.hidden = false;
+    const total = key => assessment.results.filter(r => r[key]).length + " / " + assessment.results.length;
+    const pre = assessment.preStatus === "complete" ? total("pre") : assessment.preStatus;
+    const title = document.createElement("h3");
+    title.textContent = `Pre-test: ${pre} · Post-test: ${total("post")}`;
+    const scores = document.createElement("div");
+    const mark = value => value == null ? "—" : value ? "1" : "0";
+    showResult(["Skill","Before","After"], assessment.results.map(r => [r.skill, mark(r.pre), mark(r.post)]), scores);
+    const examples = document.createElement("details");
+    const label = document.createElement("summary");
+    label.textContent = "Post-test sample answers";
+    examples.append(label);
+    for (const result of assessment.results) {
+      const row = document.createElement("p");
+      const code = document.createElement("code");
+      code.textContent = result.example + ";";
+      row.append(result.skill + " · ", code);
+      examples.append(row);
+    }
+    summary.replaceChildren(title, scores, examples);
+  }
+  return false;
+}
+
+document.querySelector("#test-buttons").onclick = async event => {
+  const action = event.target.dataset.action;
+  if (!action || !currentTest) return;
+  if (action === "skip" && !confirm("Skip the pre-test? You will only receive a post-test score.")) return;
+  const { phase, index } = currentTest;
+  const buttons = testPanel.querySelectorAll("button");
+  buttons.forEach(b => b.disabled = true);
+  testSql.readOnly = true;
+  pauseTimer();
+  testMessage.textContent = "";
+  testOutput.replaceChildren();
+  try {
+    const result = await postTutor("/api/assessment", { phase, index, action, sql:testSql.value, seconds:elapsed/1000 });
+    if (action === "run") showResult(result.columns, result.rows, testOutput);
+    else renderState(result.state);
+  } catch (error) {
+    showMessage(testMessage, error.message, "error");
+  } finally {
+    buttons.forEach(b => b.disabled = false);
+    testSql.readOnly = false;
+    if (currentTest && !document.hidden) testStarted = performance.now();
+  }
+};
+
 function renderState(state) {
+  if (renderAssessment(state)) return;
   const { company, currentExercise } = state;
   renderTutor(state);
   renderFlow(state);
@@ -880,6 +978,10 @@ form.addEventListener("submit", async (event) => {
     const result = await postTutor("/api/query", { sql, exerciseId: activeExercise });
     const id = activeExercise;
     renderState(result.state);
+    if (currentTest) {
+      sqlInput.value = "";
+      return;
+    }
     if (result.scores) {
       const labels = Object.entries(result.scores).map(([skill, passed]) =>
         skill + " · " + (passed === null ? "Not assessed" : passed ? "Correct" : "Try again"));

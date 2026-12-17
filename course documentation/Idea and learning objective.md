@@ -1,26 +1,34 @@
-https://github.com/ELWhiteRay/ITS-TradeQuery
-
 # Idea and learning objectives
 
-TradeQuery is a planned local web-based intelligent tutoring system that teaches introductory SQL through a fantasy business simulation. The learner manages a small trading company, hires warehouse staff, buys stock and fulfils customer orders. The world uses medieval fantasy and dark humour.
+[TradeQuery repository](https://github.com/ELWhiteRay/ITS-TradeQuery)
 
-The target audience is learners with little or no SQL experience. The five skills are `SELECT`, `WHERE`, `JOIN`, `COUNT` and `SUM`. The learner writes read-only SQL queries to investigate game data, then uses interface controls to make business decisions. The story has 12 distinct learning exercises and a goal of three completed customer orders, with a possible fourth if already accepted.
+TradeQuery teaches introductory SQL through a fantasy trading company. Each query answers a question the learner needs to act on. Who is available for work? Which suppliers sell the goods? What went wrong while packing the order?
 
-The tutor checks SQL and results, shows the first prepared hint after an incorrect attempt, and records attempts and hint use by skill. Each new concept has a brief example. Further hints are available on request. If a learner has repeated errors or needs additional hints, the final report marks the relevant skill for review and shows its mini-lesson again.
+The intended audience is people with little or no SQL experience. The six exercises follow one order through to its customer review.
 
-Short pre- and post-tests use comparable independent fantasy datasets. Each presents an overall task and five optional skill steps; the learner can instead solve the whole task in one query for an additional bonus; skill points are credited only for the constructions demonstrated. The pre-test can be skipped, while opening and finishing the post-test is required. Test data do not change the player's company.
+## What learners should be able to do
 
-## System architecture
+| Skill | Observable behaviour | Exercises |
+|---|---|---|
+| `SELECT` | Return the requested columns in the specified order. | 1–6 |
+| `FROM` | Choose the table that contains the relevant records. | 1–6 |
+| `WHERE` | Restrict the result to rows that match a business condition. | 2–6 |
+| `AND` | Apply the current order restriction to every kind of packing problem. | 5 |
+| `OR` | Include both quantity mismatches and damaged goods, even when only one condition holds. | 5 |
 
-- **Domain model:** company data, SQL concepts, exercises, examples and prepared hints.
-- **Student model:** attempts, results, hint use and test outcomes for each skill.
-- **Tutoring model:** SQL and result checking, feedback, staged hints and progress reporting.
-- **Interface:** browser-based story, company state, schema examples, SQL editor, results and controls.
+The five skills are assessed separately. For example, a learner may choose the right table and columns but forget to group alternatives in parentheses. The tutor can direct attention to the condition while recognising the correct parts of the query.
 
-Implementation starts with one playable exercise, its SQL checking, hints, saved attempt and an order action; later steps add the remaining tutoring and game features. The prototype runs locally in a browser without account registration, using HTML, JavaScript and CSS. SQLite runs in the browser through its JavaScript/WebAssembly library. IndexedDB stores separate local save slots, and the application exports learning activity as CSV. Exported queries can contain text typed by learners and must be checked before sharing.
+An optional **DELETE** exercise asks the learner to dismiss one specific worker. The learner can first look up the employee ID with a read-only query. A correct dismissal changes the company and is recorded separately from the six story exercises.
 
-## Evaluation
+## How the tutor works
 
-Participants with little or no SQL experience complete the optional pre-test, story and mandatory post-test. The two short tests use comparable tasks with different data. Record task success, active time and hint use, and invite participants to complete the short project-specific usability questionnaire described in the scenario design. A possible research question is how learners' introductory SQL performance changes after using the system. The before/after comparison alone cannot establish that the hints caused an improvement.
+- **Domain model** — [skills.js](../skills.js) maps each exercise to its required skills, reference query components, short explanations, hints and practice tasks.
+- **Student model** — [tutor.js](../tutor.js) records attempts, outcomes, hint levels and individual skill checks in the game's SQLite save.
+- **Tutoring model** — [query-worker.js](../query-worker.js) checks the result and the required SQL constructions. The tutor selects up to three hints for an identified difficulty. Two errors or three hints for the same skill in one exercise trigger optional practice.
+- **Interface** — the browser shows the task, editor, results and company. Learners can keep **Available tables** and **Actions** open together. **Export** downloads a CSV summary.
 
-For the complete rules, data catalog, exercises and assessment design, see [scenario and learning design](Scenario%20and%20learning%20design.md).
+## Evaluation question
+
+Can beginners apply these five skills to new data after completing the order? A proposed study uses comparable tasks before and after play. It measures each skill separately because a correct inspection query provides only one story exercise's worth of evidence for `AND` and `OR`.
+
+The game opens the optional pre-test on a new save and the post-test after exercise 6. Both use independent data and withhold scores until the end. Each test awards up to five points. Optional DELETE practice has its own statistics and does not affect either score. The [scenario and learning design](Scenario%20and%20learning%20design.md) includes the exercise matrix, examples, scoring and limitations.

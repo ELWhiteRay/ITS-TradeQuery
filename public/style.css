@@ -240,3 +240,11 @@ body:not(:has(#panel[hidden])) #staff{left:auto}
 @media(prefers-reduced-motion:reduce){
   .worker,.worker span,.sleep:after{transition:none;animation:none}
 }
+
+#test-schema, #test-summary code {font:15px/1.5 monospace;overflow-wrap:anywhere}
+#test-schema {background:#edc792;padding:9px;border-radius:4px}
+#test-prompt {display:block;margin:16px 0 8px;font-size:24px}
+#test-buttons {display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}
+#test-buttons button {font-size:21px;flex:auto}
+#test-buttons [data-action=pass],#test-buttons [data-action=skip] {background:#794022;font-size:18px}
+#test-summary table {margin:10px 0}

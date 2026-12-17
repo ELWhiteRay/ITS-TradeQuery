@@ -31,6 +31,22 @@
         <output></output>
       </div>
     </div>
+    <section class="container" id="assessment" hidden aria-labelledby="test-heading">
+      <div class="stage" id="test-stage"></div>
+      <h2 id="test-heading"></h2>
+      <p>Use the separate test data. Preview results as often as you like. Submit locks your answer. Scores appear after the post-test.</p>
+      <p id="test-schema"></p>
+      <label id="test-prompt" for="test-sql"></label>
+      <textarea id="test-sql" rows="4" maxlength="10000" spellcheck="false" placeholder="Write your SQL query here…"></textarea>
+      <div id="test-buttons">
+        <button data-action="run">Run query</button>
+        <button data-action="submit">Submit answer</button>
+        <button data-action="pass">Leave unanswered</button>
+        <button data-action="skip">Skip pre-test</button>
+      </div>
+      <p id="test-message" role="status"></p>
+      <div id="test-output"></div>
+    </section>
     <main id="panel" class="container">
       <section aria-labelledby="task-title">
         <div class="stage"><span id="stage"></span><span id="steps"></span></div>
@@ -40,6 +56,7 @@
 
       </section>
 
+      <section id="test-summary" hidden></section>
       <section aria-labelledby="editor-title">
         <h2 id="editor-title">SQL editor</h2>
 

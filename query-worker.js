@@ -252,12 +252,13 @@ function sameRows(actual, expected) {
 
 const { sql, employees, exId: id, orders = [], tables = {}, flow } = workerData;
 const extra = Object.hasOwn(practice, id);
-const lookup = id === "lookup";
+const assessment = id === "assessment";
+const lookup = id === "lookup" || assessment;
 const required = lookup ? [] : extra ? [id] : matrix[id];
 const [, table, columns, filter] = lookup || extra ? ["", "employees"] : tasks[id];
 const reference = extra ? practice[id][1] :
   `SELECT ${columns} FROM ${table}` + (filter ? " WHERE " + filter : "");
-const parameters = flow ? { order_id: flow.order_id, product_id: flow.product_id } : {};
+const parameters = flow && !assessment ? { order_id: flow.order_id, product_id: flow.product_id } : {};
 const scores = Object.fromEntries(required.map(skill => [skill, null]));
 let words = [];
 
@@ -341,6 +342,16 @@ try {
   const reads = new Set();
   installReadOnlyAuthorizer(db, reads);
   const actual = executeQuery(db, sql, parameters);
+  if (assessment) {
+    const source = reads.has(flow.table) && words.includes("FROM");
+    const predicate = words.slice(words.indexOf("WHERE") + 1);
+    const filter = ["WHERE", "AND", "OR"].includes(flow.skill);
+    const correct = source && (!filter || (words.includes("WHERE") &&
+      (flow.skill === "WHERE" || predicate.includes(flow.skill)))) &&
+      sameRows(actual, executeQuery(db, flow.reference));
+    parentPort.postMessage({ ok:true, columns:actual.columns, rows:actual.rows, correct });
+    return;
+  }
   if (lookup) {
     if (!reads.has("employees")) throw Error("Use FROM employees to look up worker IDs.");
     parentPort.postMessage({ ok: true, columns: actual.columns, rows: actual.rows });

@@ -3,6 +3,7 @@ const path = require("node:path");
 const fs = require("node:fs");
 const { DatabaseSync } = require("node:sqlite");
 const tutor = require("./tutor");
+const assessment = require("./assessment");
 const orderFlow = require("./order-flow");
 const {
   getGameState,
@@ -38,6 +39,7 @@ try {
   db.exec("PRAGMA foreign_keys = ON"); // to save data on server side
   orderFlow.initialize(db);
   tutor.initialize(db);
+  assessment.initialize(db);
 
   // Check game DB compatablity
   db.prepare("SELECT id, name, type FROM employees LIMIT 1").all();
@@ -75,8 +77,11 @@ const staticFiles = {
 let activeQueries = 0;
 
 function sendJson(response, status, data) {
-  if (data.state)
-    data.state.tutor = tutor.report(db, data.state.currentExercise);
+  if (data.state) {
+    data.state.assessment = assessment.state(db);
+    if (!data.state.assessment || data.state.assessment.complete)
+      data.state.tutor = tutor.report(db, data.state.currentExercise);
+  }
   response.writeHead(status, {
     "Content-Type": "application/json; charset=utf-8",
     "Cache-Control": "no-store",
@@ -162,6 +167,9 @@ const server = http.createServer(async (request, response) => {
         `${d.solved} of ${d.attempts}`, d.attempts, d.errors, d.hints, d.solved ? "Complete" : "Pending",
         d.errors >= 2 || d.hints >= 3 ? "DELETE" : ""]);
     }
+    rows[0].push("Test seconds");
+    for (const row of rows.slice(1)) row.push("");
+    rows.push(...assessment.exportRows(db));
     const csv = rows.map(row => row.map(value =>
       '"' + String(value).replaceAll('"', '""') + '"').join(",")).join("\r\n");
     response.writeHead(200, {
@@ -189,9 +197,14 @@ const server = http.createServer(async (request, response) => {
     return;
   }
 
+  if (request.method === "POST" && route !== "/api/assessment") {
+    const test = assessment.state(db);
+    if (test && !test.complete)
+      return sendJson(response, 409, { ok:false, message:"Finish the current test first." });
+  }
   if (
     request.method === "POST" &&
-    ["/api/query", "/api/hint", "/api/dismiss"].includes(route)
+    ["/api/assessment", "/api/query", "/api/hint", "/api/dismiss"].includes(route)
   ) {
     const origin = request.headers.origin;
 
@@ -244,6 +257,10 @@ const server = http.createServer(async (request, response) => {
     }
     activeQueries++;
     try {
+      if (route === "/api/assessment") {
+        const result = await assessment.submit(db, payload);
+        return sendJson(response, 200, { ok:true, ...result, state:getGameState(db) });
+      }
       if (route === "/api/dismiss") {
         const result = await tutor.dismissal(db, payload);
         return sendJson(response, 200, { ok:true, ...result, state:getGameState(db) });
